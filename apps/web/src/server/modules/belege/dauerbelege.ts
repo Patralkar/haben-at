@@ -8,7 +8,8 @@
 import { mapSevRecurringVoucher, type SevDauerbeleg, type SevVoucher, type SevVoucherPos } from "@haben/import";
 import {
   dauerbelegProbleme,
-  EXPENSE_CATEGORY_KEYS,
+  kategorienMit,
+  type ExpenseCategory,
   terminAbStichtag,
   vorschauTermine,
   type DauerbelegStatus,
@@ -42,7 +43,7 @@ export const dauerbelegInputSchema = z.object({
   supplierUstId: z.string().trim().max(20).default(""),
   supplierContactId: z.uuid().nullable().default(null),
   reference: z.string().trim().max(100).default(""),
-  category: z.enum(EXPENSE_CATEGORY_KEYS),
+  category: z.enum(kategorienMit("dauerbeleg") as [ExpenseCategory, ...ExpenseCategory[]]),
   payment: z.enum(["bank", "privat", "kasse"]),
   privateShare: inProzent(z.number().int().min(0).max(100)).default(0),
   amounts: z
@@ -50,6 +51,8 @@ export const dauerbelegInputSchema = z.object({
     .min(1, "Beträge fehlen")
     .max(3),
   taxShown: z.boolean(),
+  /** Kleinbetragsrechnung: Endbetrag mit Steuersatz, höchstens 250 € je Termin (§ 33 UStDV, #1101) */
+  kleinbetrag: z.boolean().default(false),
   note: z.string().max(2000).default(""),
   /** Abstand als Dauer nach ISO 8601, etwa P1W oder P1M (#1691) */
   recurrence: z.enum(RECURRENCE_KEYS, { error: "Intervall nicht unterstützt." }),

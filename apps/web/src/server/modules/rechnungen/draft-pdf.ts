@@ -6,7 +6,7 @@ import { UserError } from "../../errors.ts";
 import { ansprechpartnerSnapshot, loadCompany, loadLetterhead, loadUnitCodes, withCustomLayout } from "../stammdaten/index.ts";
 import { invoiceDocumentTotals, invoiceTotalsById } from "./invoice-taxes.ts";
 import { deductedRefs } from "./advance-deductions.ts";
-import { buyerFrom, documentFor, sellerFrom } from "./invoice-document.ts";
+import { buyerFrom, documentFor, draftSeller } from "./invoice-document.ts";
 import { loadReplacement } from "./invoice-replacement.ts";
 import { getInvoice } from "./invoices.ts";
 import { getQuote, quoteDocumentFor } from "./quotes.ts";
@@ -42,7 +42,7 @@ export async function invoiceDraftPdf(id: string): Promise<DraftPdf | null> {
       lines,
       await invoiceDocumentTotals(id),
       (await invoiceTotalsById([id])).get(id)!,
-      sellerFrom(company),
+      await draftSeller(db, company, invoice),
       buyer,
       "",
       prior?.number ? { number: prior.number, issueDate: prior.issueDate } : null,
@@ -50,6 +50,7 @@ export async function invoiceDraftPdf(id: string): Promise<DraftPdf | null> {
       await directDebitFor(invoice, company, db),
       await loadUnitCodes(),
     ),
+    company,
   );
   return withCustomLayout("rechnung", await loadLetterhead(), (letterhead) => renderInvoiceDraftPdf({ ...doc, ...letterhead }));
 }
@@ -59,14 +60,16 @@ export async function quoteDraftPdf(id: string): Promise<DraftPdf | null> {
   const data = await getQuote(id);
   if (data?.quote.status !== "draft") return null;
   if (!data.contact) throw new DraftPdfError(NO_CUSTOMER);
+  const company = await loadCompany();
   const { number: _none, ...doc } = angebotMitPlatzhaltern(
     quoteDocumentFor(
       data.quote,
       data.lines,
-      sellerFrom(await loadCompany()),
+      await draftSeller(db, company, data.quote),
       buyerFrom(data.contact, await ansprechpartnerSnapshot(db, data.quote.contactPersonId)),
       "",
     ),
+    company,
   );
   return withCustomLayout("angebot", await loadLetterhead(), (letterhead) => buildQuoteDraftPdf({ ...doc, ...letterhead }));
 }

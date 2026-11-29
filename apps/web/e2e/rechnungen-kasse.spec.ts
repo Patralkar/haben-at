@@ -1,10 +1,21 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import postgres from "postgres";
+import { protokollEintragen } from "../src/server/db/test-protokoll.ts";
 import { day } from "./daten.ts";
 import { type Durchlauf, databaseUrlFuer } from "./durchlaeufe.ts";
 import { LAPTOP, sichtbar, zumEnde } from "./kopfzeile.ts";
-import { axeVerstoesse, bestaetigen, faktenZeigen, durchlaufSeite, gehe, kundeWaehlen, ohneAxeVerstoesse, rechnungFestschreiben } from "./einrichtung.ts";
+import {
+  axeVerstoesse,
+  kontoVerbinden,
+  bestaetigen,
+  faktenZeigen,
+  durchlaufSeite,
+  gehe,
+  kundeWaehlen,
+  ohneAxeVerstoesse,
+  rechnungFestschreiben,
+} from "./einrichtung.ts";
 import { abzugEinspielen } from "./abzug.ts";
 
 /**
@@ -71,6 +82,10 @@ test("Kasse: Rechnung bar bezahlt, erst ein Teil, dann der Rest von der Rechnung
   expect(number).not.toBe("");
   const zahlungen = page.getByRole("region", { name: "Zahlungen" });
   await expect(zahlungen).toContainText("Noch keine Zahlung");
+  // Offen und nicht versendet: genau eine Hauptaktion, der Versand (#2113)
+  const hauptaktionen = page.locator("main .btn-primary").filter({ visible: true });
+  await expect(hauptaktionen).toHaveCount(1);
+  await expect(hauptaktionen).toHaveText("Rechnung senden");
 
   // Das Storno nennt, was storniert würde; hier nur ansehen
   await page.getByRole("button", { name: "Stornieren" }).click();
@@ -133,6 +148,9 @@ test("Kasse: Rechnung bar bezahlt, erst ein Teil, dann der Rest von der Rechnung
   await go(invoicePath);
   await expect(page.getByText("Bezahlt").first()).toBeVisible();
   await expect(zahlungen.getByRole("link", { name: "Barzahlung in der Kasse erfassen" })).toBeHidden();
+  // Bezahlt: kein nächster Schritt, also keine Hauptaktion; der Versand bleibt als normaler Knopf
+  await expect(page.getByRole("region", { name: "Per E-Mail" }).getByRole("button", { name: "Rechnung senden" })).toBeVisible();
+  await expect(hauptaktionen).toHaveCount(0);
 
   // Storno der Restzahlung als Gegenzeile: Die Rechnung ist wieder teilweise offen
   await go("/kasse");
@@ -332,9 +350,14 @@ test("Kasse: Bareinnahme ohne Rechnung aus einem Monat, in dem noch § 19 galt, 
   const datum = day(-40);
   const sql = postgres(databaseUrlFuer(DURCHLAUF), { max: 1 });
   try {
-    await sql`insert into audit_log (at, actor, table_name, row_id, action, new_value)
-      values (${`${datum}T12:00:00Z`}::timestamptz, 'e2e', 'company', '1', 'UPDATE', ${sql.json({ kleinunternehmer: true })}),
-             (now(), 'e2e', 'company', '1', 'UPDATE', ${sql.json({ kleinunternehmer: false })})`;
+    await protokollEintragen(
+      sql,
+      [
+        { at: `${datum}T12:00:00Z`, tableName: "company", rowId: "1", action: "UPDATE", newValue: { kleinunternehmer: true } },
+        { at: new Date().toISOString(), tableName: "company", rowId: "1", action: "UPDATE", newValue: { kleinunternehmer: false } },
+      ],
+      "e2e",
+    );
   } finally {
     await sql.end();
   }
@@ -420,12 +443,13 @@ test("Lastschriftdatei: fällige Rechnung wählen, pain.008 herunterladen, danac
   // Ohne Bankkonto gibt es kein Gläubigerkonto, auf dem der Betrag eingeht
   await expect(page.getByText(/braucht Haben das Konto, auf dem der Betrag eingeht/)).toBeVisible();
   await go("/bank");
-  await page.getByRole("button", { name: "Konto hinzufügen" }).click();
+  await kontoVerbinden(page, "Konto ohne Abruf anlegen");
   const kontoForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Konto anlegen" }) });
   await kontoForm.getByRole("textbox", { name: "Name" }).fill("Girokonto");
   await kontoForm.getByRole("textbox", { name: "IBAN" }).fill("DE89 3704 0044 0532 0130 00");
   await kontoForm.getByRole("button", { name: "Konto anlegen" }).click();
-  await expect(page.getByRole("combobox", { name: "Konto" }).locator("option", { hasText: "Girokonto" })).toHaveCount(1);
+  // Das neue Konto ist gewählt: seine Karte steht in der Leiste (#1951)
+  await expect(page.getByRole("navigation", { name: "Konten" }).getByRole("link", { name: /^Girokonto/ })).toHaveAttribute("aria-current", "page");
 
   await go("/lastschriften");
   const form = page.getByRole("form", { name: "SEPA-Lastschrift erzeugen" });
@@ -667,6 +691,15 @@ test("Rechnungsdatum vor der letzten festgeschriebenen Rechnung: Warnung beim Fe
   await expect(dialog.getByRole("status")).toContainText("01.10.2026");
   await bestaetigen(page, "Festschreiben");
   await expect(page.getByText("Festgeschrieben", { exact: true })).toBeVisible();
+
+  // Rückweg zur Buchung (#1855): unter Angaben „Im Journal“, die Zeile im Journal hervorgehoben
+  await page
+    .locator("section[aria-labelledby=facts-heading]")
+    .getByRole("link", { name: /^Buchung vom / })
+    .click();
+  await page.waitForURL(/\/buchungen\?.*#buchung-/);
+  await expect(page.locator('tr[aria-current="true"]')).toContainText("Rechnung");
+  await expect(page.locator('tr[aria-current="true"]')).toBeFocused();
 });
 
 test("Seiten mit den Daten dieses Abschnitts ohne axe-Verstöße", async () => {

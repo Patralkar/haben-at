@@ -4,16 +4,22 @@ import {
   ASSET_ACCOUNT_NAMES,
   EXPENSE_CATEGORIES,
   LOHN_KONTO_NAMEN,
-  PAUSCHALE_KONTEN,
+  pauschaleKontoNamen,
   PRIVATE_USE_ACCOUNT_NAMES,
   SACHENTNAHME_KONTO_NAMEN,
   STEUER_KONTO_NAMEN,
   DARLEHEN_KONTO_NAMEN,
+  PRIVATENTNAHME,
   type Kontenrahmen,
 } from "@haben/core";
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db, schema } from "../../db/index.ts";
 import { ownAccountName, ownAccountNames, refreshOwnAccountNames } from "../eigene-konten/index.ts";
+
+/** Die Privatentnahme hat als Kategorie die Einzahl, ihr Konto heißt weiter „Privatentnahmen“ (#1975) */
+const KATEGORIEN_MIT_KONTONAME = Object.entries(EXPENSE_CATEGORIES)
+  .filter(([key]) => key !== PRIVATENTNAHME)
+  .map(([, kategorie]) => kategorie);
 
 const EXTRA_NAMES: Record<Kontenrahmen, Record<string, string>> = {
   SKR03: {
@@ -26,11 +32,11 @@ const EXTRA_NAMES: Record<Kontenrahmen, Record<string, string>> = {
     [ACCOUNTS.SKR03.spenden]: "Zuwendungen, Spenden",
     [ACCOUNTS.SKR03.geldtransit]: "Geldtransit",
     [ACCOUNTS.SKR03.ustVorauszahlung]: "Umsatzsteuer-Vorauszahlungen",
-    ...Object.fromEntries(Object.values(EXPENSE_CATEGORIES).map((c) => [c.SKR03, c.label])),
+    ...Object.fromEntries(KATEGORIEN_MIT_KONTONAME.map((c) => [c.SKR03, c.label])),
     ...ASSET_ACCOUNT_NAMES.SKR03,
     ...PRIVATE_USE_ACCOUNT_NAMES.SKR03,
     ...SACHENTNAHME_KONTO_NAMEN.SKR03,
-    ...Object.fromEntries(Object.values(PAUSCHALE_KONTEN).map((k) => [k.SKR03.konto, k.SKR03.name])),
+    ...pauschaleKontoNamen("SKR03"),
     ...LOHN_KONTO_NAMEN.SKR03,
     ...STEUER_KONTO_NAMEN.SKR03,
     ...DARLEHEN_KONTO_NAMEN.SKR03,
@@ -45,11 +51,11 @@ const EXTRA_NAMES: Record<Kontenrahmen, Record<string, string>> = {
     [ACCOUNTS.SKR04.spenden]: "Zuwendungen, Spenden",
     [ACCOUNTS.SKR04.geldtransit]: "Geldtransit",
     [ACCOUNTS.SKR04.ustVorauszahlung]: "Umsatzsteuer-Vorauszahlungen",
-    ...Object.fromEntries(Object.values(EXPENSE_CATEGORIES).map((c) => [c.SKR04, c.label])),
+    ...Object.fromEntries(KATEGORIEN_MIT_KONTONAME.map((c) => [c.SKR04, c.label])),
     ...ASSET_ACCOUNT_NAMES.SKR04,
     ...PRIVATE_USE_ACCOUNT_NAMES.SKR04,
     ...SACHENTNAHME_KONTO_NAMEN.SKR04,
-    ...Object.fromEntries(Object.values(PAUSCHALE_KONTEN).map((k) => [k.SKR04.konto, k.SKR04.name])),
+    ...pauschaleKontoNamen("SKR04"),
     ...LOHN_KONTO_NAMEN.SKR04,
     ...STEUER_KONTO_NAMEN.SKR04,
     ...DARLEHEN_KONTO_NAMEN.SKR04,
@@ -70,7 +76,7 @@ export function knownAccounts(kontenrahmen: Kontenrahmen): Record<string, string
  * (Rechnung mit Kundenkorrektur, #877) der Vorgang, auf den die Oberfläche verlinkt. Beide Tabellen tragen unter ihrer
  * id die Quelle der Buchung; ein Beleg und eine Rechnung schließen sich aus.
  */
-export async function verrechnungQuellen(ids: string[]): Promise<{
+async function verrechnungQuellen(ids: string[]): Promise<{
   belege: Map<string, string>;
   rechnungen: Map<string, string>;
 }> {
@@ -89,6 +95,52 @@ export async function verrechnungQuellen(ids: string[]): Promise<{
   for (const row of rechnungszeilen) rechnungen.set(row.id, row.invoiceId);
   return { belege, rechnungen };
 }
+
+/** Umsatz je Bankzuordnung: Quelle einer Buchung mit Herkunft „Bank“ ist ihre Zeile in allocations (#1855) */
+async function zuordnungsUmsaetze(ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: schema.allocations.id, transactionId: schema.allocations.transactionId })
+    .from(schema.allocations)
+    .where(inArray(schema.allocations.id, ids));
+  return new Map(rows.map((r) => [r.id, r.transactionId]));
+}
+
+/**
+ * Vorgänge hinter Buchungen, auf die Journal und Kontenblatt verlinken (vorgangZurHerkunft): bei einer Verrechnung
+ * Beleg bzw. Rechnung (#786, #877) statt der Bank, bei einer Bankzuordnung ihr Umsatz (#1855).
+ */
+export async function herkunftVerweise(entries: { sourceType: string; sourceId: string }[]) {
+  const ids = (type: string) => [...new Set(entries.flatMap((e) => (e.sourceType === type ? [e.sourceId] : [])))];
+  const [{ belege, rechnungen }, umsaetze] = await Promise.all([verrechnungQuellen(ids("verrechnung")), zuordnungsUmsaetze(ids("allocation"))]);
+  return (e: { sourceType: string; sourceId: string }) => ({
+    documentId: (e.sourceType === "verrechnung" && belege.get(e.sourceId)) || null,
+    invoiceId: (e.sourceType === "verrechnung" && rechnungen.get(e.sourceId)) || null,
+    transactionId: (e.sourceType === "allocation" && umsaetze.get(e.sourceId)) || null,
+  });
+}
+
+/** Verweis auf eine Buchung im Journal: Rückweg von Rechnung, Beleg und Bankumsatz zur Buchung (#1855) */
+export type BuchungVerweis = { id: string; date: string; reversal: boolean };
+
+/**
+ * Buchungen zu Quellen, je sourceId in der Reihenfolge des Journals (Tag, dann Anlage). Gegenbuchungen, etwa der Storno
+ * eines Belegs oder die Aufhebung einer Zuordnung, sind gekennzeichnet.
+ */
+export async function buchungenZu(sourceTypes: JournalSourceType[], sourceIds: string[]): Promise<Map<string, BuchungVerweis[]>> {
+  const result = new Map<string, BuchungVerweis[]>();
+  if (sourceIds.length === 0) return result;
+  const e = schema.journalEntries;
+  const rows = await db
+    .select({ id: e.id, date: e.date, sourceId: e.sourceId, reversesId: e.reversesId })
+    .from(e)
+    .where(and(inArray(e.sourceType, sourceTypes), inArray(e.sourceId, sourceIds)))
+    .orderBy(asc(e.date), asc(e.createdAt));
+  for (const r of rows) result.set(r.sourceId, [...(result.get(r.sourceId) ?? []), { id: r.id, date: r.date, reversal: r.reversesId !== null }]);
+  return result;
+}
+
+type JournalSourceType = (typeof schema.journalEntries.$inferSelect)["sourceType"];
 
 /** Buchungen eines Monats mit ihren Zeilen, nur lesend */
 export async function loadJournal(year: number, month: number) {
@@ -128,21 +180,15 @@ export async function loadJournal(year: number, month: number) {
         ).map((r) => r.id),
       )
     : new Set<string | null>();
-  // Verrechnungsbuchungen (#786 Belege, #877 Rechnung mit Kundenkorrektur): Die Buchung je Seite hängt an ihrer Zeile
-  // in document_settlements bzw. invoice_settlements, die Zeile am Vorgang. Journal und Kontenblatt verlinken damit auf
-  // den Beleg oder die Rechnung statt auf die Bank.
-  const verrechnungIds = [...new Set(entries.flatMap((e) => (e.sourceType === "verrechnung" ? [e.sourceId] : [])))];
-  const { belege: verrechnungBelege, rechnungen: verrechnungRechnungen } = await verrechnungQuellen(verrechnungIds);
+  const herkunft = await herkunftVerweise(entries);
   return entries.map((entry) => ({
     id: entry.id,
     date: entry.date,
     description: entry.description,
     sourceType: entry.sourceType,
     sourceId: entry.sourceId,
-    // Beleg einer Verrechnungsbuchung (#786): ihre Quelle ist die Zeile in document_settlements, die am Beleg hängt
-    documentId: verrechnungBelege.get(entry.sourceId) ?? null,
-    // Rechnung einer Verrechnung mit ihrer Kundenkorrektur (#877)
-    invoiceId: verrechnungRechnungen.get(entry.sourceId) ?? null,
+    // Beleg oder Rechnung einer Verrechnung, Umsatz einer Bankzuordnung
+    ...herkunft(entry),
     reversal: entry.reversesId !== null,
     reversed: reversedIds.has(entry.id),
     lines: lines.filter((l) => l.entryId === entry.id).map((l) => ({ ...l, name: accountName(entry.kontenrahmen, l.account) })),

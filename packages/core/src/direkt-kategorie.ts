@@ -1,10 +1,13 @@
+import { kontoImBuchungsjahr } from "./kontenaenderungen.ts";
 import { taxIncluded, type BasisPoints, type Cents } from "./money.ts";
 import {
   ACCOUNT_NAMES,
   ACCOUNTS,
+  BELEGKATEGORIEN,
   EXPENSE_CATEGORIES,
-  EXPENSE_CATEGORY_KEYS,
+  hatEigenschaft,
   kategorieMitKonto,
+  kategorienMit,
   side,
   type ExpenseCategory,
   type Kontenrahmen,
@@ -40,17 +43,8 @@ export const EINNAHME_KATEGORIEN = {
 
 export type EinnahmeKategorie = keyof typeof EINNAHME_KATEGORIEN;
 
-/**
- * Ausgabekategorien, die ohne Beleg nicht gehen: Anlagen und geringwertige Wirtschaftsgüter brauchen das
- * Anlagenverzeichnis, die Einfuhrumsatzsteuer den Bescheid des Zolls, Bewirtung den Bewirtungsbeleg (§ 4 Abs. 5 Satz 1
- * Nr. 2 Satz 2 EStG), Geschenke die Empfänger (§ 4 Abs. 7 EStG). Bankgebühren gibt es unter „Direkt buchen“ schon.
- */
-const NUR_MIT_BELEG = ["anlage", "hardware", "einfuhrumsatzsteuer", "bewirtung", "geschenke"] as const satisfies readonly ExpenseCategory[];
-const SCHON_DIREKT = ["geldverkehr"] as const satisfies readonly ExpenseCategory[];
-
-export const DIREKT_AUSGABE_KATEGORIEN = EXPENSE_CATEGORY_KEYS.filter(
-  (k) => !(NUR_MIT_BELEG as readonly string[]).includes(k) && !(SCHON_DIREKT as readonly string[]).includes(k),
-);
+/** Ausgabekategorien unter „Direkt buchen“: alle mit der Eigenschaft `direkt` im Steckbrief (kontenplan.ts) */
+export const DIREKT_AUSGABE_KATEGORIEN = kategorienMit("direkt");
 
 export type DirektKategorie = EinnahmeKategorie | ExpenseCategory;
 
@@ -67,7 +61,8 @@ const istEinnahme = (k: string): k is EinnahmeKategorie => Object.hasOwn(EINNAHM
 
 export function kategorieArt(kategorie: string): "einnahme" | "ausgabe" | null {
   if (istEinnahme(kategorie)) return "einnahme";
-  return Object.hasOwn(EXPENSE_CATEGORIES, kategorie) ? "ausgabe" : null;
+  // Die Privatentnahme entsteht nur als Zeile einer Aufteilung (#1975) und ist ohne Beleg nicht buchbar
+  return (BELEGKATEGORIEN as readonly string[]).includes(kategorie) ? "ausgabe" : null;
 }
 
 /** Auswahl unter „Direkt buchen“: erst die Einnahmen, dann die Ausgabekategorien, die ohne Beleg gehen */
@@ -87,10 +82,11 @@ export function kategorieFehler(angabe: KategorieAngabe, kleinunternehmer: boole
   const art = kategorieArt(angabe.kategorie);
   if (art === null) return "Diese Kategorie gibt es nicht.";
   if (art === "ausgabe") {
-    if ((NUR_MIT_BELEG as readonly string[]).includes(angabe.kategorie)) {
+    // Kontoführung und Gebühren hat unter „Direkt buchen“ einen eigenen Eintrag, alle anderen ohne `direkt` brauchen den Beleg
+    if (angabe.kategorie === "geldverkehr") return "Bankgebühren bitte als „Kontoführung und Bankgebühren“ buchen.";
+    if (!hatEigenschaft(angabe.kategorie, "direkt")) {
       return `„${EXPENSE_CATEGORIES[angabe.kategorie as ExpenseCategory].label}“ geht nur mit Beleg; bitte unter Belege buchen.`;
     }
-    if ((SCHON_DIREKT as readonly string[]).includes(angabe.kategorie)) return "Bankgebühren bitte als „Kontoführung und Bankgebühren“ buchen.";
     if (angabe.steuersatz !== 0) {
       return "Ohne Rechnung gibt es keine Vorsteuer (§ 15 Abs. 1 Satz 1 Nr. 1 Satz 2 UStG). Mit Rechnung bitte den Beleg unter Belege buchen.";
     }
@@ -205,17 +201,24 @@ export interface VorschlagZeile {
 
 const STEUER_ANZEIGE: Partial<Record<string, string>> = { USt19: "19 %", USt7: "7 %" };
 
-/** Was Direkt buchen auf eine Kategorie bucht, als Zeilen für die Oberfläche; die Umsatzsteuer steht als eigene Zeile */
-export function kategorieVorschlag(angabe: KategorieAngabe, amount: Cents, kontenrahmen: Kontenrahmen): VorschlagZeile[] {
+/**
+ * Was Direkt buchen auf eine Kategorie bucht, als Zeilen für die Oberfläche; die Umsatzsteuer steht als eigene Zeile. Mit
+ * dem Konto des Buchungsjahres, wie es beim Buchen ins Journal kommt (kontenaenderungen.ts): Kleinunternehmererlöse für
+ * 2024 auf dem Konto von 2024.
+ */
+export function kategorieVorschlag(angabe: KategorieAngabe, amount: Cents, kontenrahmen: Kontenrahmen, jahr: number): VorschlagZeile[] {
   const bank = ACCOUNTS[kontenrahmen].bank;
   const aufwandskonto = istEinnahme(angabe.kategorie) ? null : EXPENSE_CATEGORIES[angabe.kategorie as ExpenseCategory][kontenrahmen];
   return kategoriePosting(angabe, amount, kontenrahmen)
     .filter((line) => line.account !== bank)
-    .map((line) => ({
-      konto: line.account,
-      // Das Aufwandskonto einer Kategorie steht nicht in ACCOUNT_NAMES; dort gilt die Bezeichnung der Kategorie
-      kontoName: ACCOUNT_NAMES[kontenrahmen][line.account] ?? (aufwandskonto === line.account ? kategorieText(angabe) : ""),
-      betrag: line.credit - line.debit,
-      steuer: (line.taxCode && STEUER_ANZEIGE[line.taxCode]) || "ohne",
-    }));
+    .map((line) => {
+      const konto = kontoImBuchungsjahr(kontenrahmen, line.account, jahr, "allocation");
+      return {
+        konto,
+        // Das Aufwandskonto einer Kategorie steht nicht in ACCOUNT_NAMES; dort gilt die Bezeichnung der Kategorie
+        kontoName: ACCOUNT_NAMES[kontenrahmen][konto] ?? (aufwandskonto === line.account ? kategorieText(angabe) : ""),
+        betrag: line.credit - line.debit,
+        steuer: (line.taxCode && STEUER_ANZEIGE[line.taxCode]) || "ohne",
+      };
+    });
 }

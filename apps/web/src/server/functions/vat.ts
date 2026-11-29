@@ -6,10 +6,10 @@ import {
   FREQUENCY_START_MONTHS,
   periodKey,
   latestEndedPeriod,
-  openFilingPeriod,
   recentFilingPeriods,
   lastMonthOfPeriod,
   VAT_FREQUENCIES,
+  zeitraumZaehlt,
   type VatPeriod,
   inCents,
   KENNZAHL_GRENZE,
@@ -22,7 +22,9 @@ import {
   computeVatFigures,
   dauerfristFor,
   dauerfristOverview,
-  abgegebeneZeitraeume,
+  ersterBuchungsmonat,
+  ersterBuchungszeitraum,
+  aeltesterOffenerZeitraum,
   frequencyOverview,
   kz39For,
   loadFrequencies,
@@ -45,7 +47,7 @@ import { abgleichIssues, kleinunternehmerStand, vatAbgleich } from "../modules/a
 import { elsterClient, elsterMode } from "../modules/elster/index.ts";
 import { env } from "../env.ts";
 import { authMiddleware } from "../middleware.ts";
-import { openAppealDeadlines } from "../modules/finanzamt/index.ts";
+import { openAppealDeadlines, ueberfaelligeFristen } from "../modules/finanzamt/index.ts";
 import { pendingDepreciation } from "../modules/buchhaltung/index.ts";
 import { today } from "../today.ts";
 import {
@@ -86,6 +88,8 @@ export const getVatPeriod = createServerFn({ method: "GET" })
     const current = returns.find((r) => r.status === "draft") ?? returns[0] ?? null;
     const last = lastMonthOfPeriod(period);
     const dauerfrist = await dauerfristOverview(period.year, settings);
+    // Stand am Ende des Zeitraums: nach der Umstellung zum Jahreswechsel ist der Dezember noch fällig
+    const kleinunternehmer = await kleinunternehmerForMonth(last.year, last.month);
     return {
       period,
       // Mit Dauerfristverlängerung einen Monat später (§ 46 UStDV)
@@ -100,8 +104,9 @@ export const getVatPeriod = createServerFn({ method: "GET" })
       frequency: await frequencyOverview(period.year, settings),
       /** Passt der Zeitraum nicht zur Einstellung, die Meldung dazu; gesendete Anmeldungen bleiben trotzdem sichtbar */
       periodProblem: periodProblem(settings, period),
-      // Stand am Ende des Zeitraums: nach der Umstellung zum Jahreswechsel ist der Dezember noch fällig
-      kleinunternehmer: await kleinunternehmerForMonth(last.year, last.month),
+      kleinunternehmer,
+      /** Zählt der Zeitraum wie bei den Fristen (ab dem ersten Buchungsmonat, #2103)? Nur dann wird er ohne Anmeldung überfällig */
+      pflichtig: zeitraumZaehlt(settings, await ersterBuchungszeitraum(today()), period, kleinunternehmer),
       current,
       returns,
       submissions,
@@ -128,18 +133,15 @@ export const getVatPeriod = createServerFn({ method: "GET" })
   });
 
 /**
- * Zeitraum, den /umsatzsteuer öffnet: der älteste abgelaufene, der noch nicht abgegeben ist, ab der ersten Abgabe in
- * Haben (#1102); ohne Abgabe in Haben oder wenn alle abgegeben sind, der zuletzt abgelaufene. Nie der laufende
- * (§ 18 Abs. 1 UStG). Die Auswahl ist eine reine Funktion (`openFilingPeriod` in packages/core).
+ * Zeitraum, den /umsatzsteuer öffnet: der älteste abgelaufene, der noch nicht abgegeben ist, ab dem ersten Buchungsmonat
+ * wie bei den Fristen (#2103); sind alle abgegeben, der zuletzt abgelaufene. Nie der laufende (§ 18 Abs. 1 UStG).
  */
 export const getOpenFilingPeriodKey = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async () => {
     const now = new Date();
-    const settings = await loadFrequencies();
-    const today = currentMonth(now);
-    const offen = openFilingPeriod(settings, today, await abgegebeneZeitraeume());
-    return periodKey(offen ?? latestEndedPeriod(settings, today) ?? currentFilingPeriod(now));
+    const offen = await aeltesterOffenerZeitraum(today(now));
+    return periodKey(offen ?? latestEndedPeriod(await loadFrequencies(), currentMonth(now)) ?? currentFilingPeriod(now));
   });
 
 export const getOverview = createServerFn({ method: "GET" })
@@ -178,6 +180,8 @@ export const getOverview = createServerFn({ method: "GET" })
         .filter((p) => p.offen !== 0)
         .map((p) => ({ vatReturnId: p.vatReturnId, year: p.year, month: p.month, offen: p.offen, faellig: p.faellig, berichtigt: p.berichtigt })),
       dueDate: dueDate(period, company.bundesland, await dauerfristFor(period.year)),
+      /** Wie bei den Fristen: Was vor dem ersten Buchungsmonat endete, ist in der Übersicht nicht fällig */
+      ersterBuchungsmonat: await ersterBuchungsmonat(today(now)),
       /** Von der Voranmeldung befreit: keine Aufgabe zur Voranmeldung */
       exempt: ended === null || periodProblem(settings, period) !== null,
       /** Vormonat, für den Umsatz in der Übersicht */
@@ -197,6 +201,8 @@ export const getOverview = createServerFn({ method: "GET" })
       companyIssues: companyIssues(company),
       companyName: company.name,
       mode: elsterMode(),
+      /** Überfällige Fristen ohne die, für die die Übersicht eine eigene Aufgabe hat (#2103) */
+      fristenUeberfaellig: (await ueberfaelligeFristen(today(now), period)).map((f) => ({ id: f.id, titel: f.titel, datum: f.datum, link: f.link })),
       /** USt-IdNrn. von EU-Kunden, die das BZSt nicht gültig nennt (#1489) */
       ustIdUngueltig: (await ungueltigeUstIdNrn(today(now))).map((u) => ({ contactId: u.contactId, kontakt: u.kontakt, nummer: u.nummer, meldung: u.meldung })),
     };
@@ -214,6 +220,7 @@ export const saveVatDraft = createServerFn({ method: "POST" })
         kz86: centsSchema,
         kz21: centsSchema,
         kz45: centsSchema,
+        kz60: centsSchema.default(0),
         kz48: centsSchema,
         kz66: centsSchema,
         kz46: centsSchema.default(0),

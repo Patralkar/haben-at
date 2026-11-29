@@ -2,6 +2,8 @@ import {
   computeUstva,
   frequencyAt,
   monthsOfPeriod,
+  openFilingPeriod,
+  parsePeriodKey,
   periodLabel,
   periodMatchesFrequency,
   suggestFrequency,
@@ -13,6 +15,7 @@ import {
 } from "@haben/core";
 import { and, eq, gte, min, sql } from "drizzle-orm";
 import { withActor } from "../../db/actor.ts";
+import { kleinunternehmerHistory, lastDayOfMonth } from "../stammdaten/index.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { computeVatFigures } from "./vat-figures.ts";
 import { VatError } from "./vat.ts";
@@ -28,6 +31,31 @@ export async function loadFrequencies(q: Db | Tx = db): Promise<VatFrequencySett
     .select({ year: schema.vatFrequencies.year, fromMonth: schema.vatFrequencies.fromMonth, frequency: schema.vatFrequencies.frequency })
     .from(schema.vatFrequencies)
     .orderBy(schema.vatFrequencies.year, schema.vatFrequencies.fromMonth);
+}
+
+/** Erster Buchungsmonat (JJJJ-MM), ab dem Fristen zählen: davor war noch nichts in Haben; ohne Buchung der Monat von `today` (JJJJ-MM-TT) */
+export async function ersterBuchungsmonat(today: string, q: Db | Tx = db): Promise<string> {
+  const [first] = await q.select({ date: min(schema.journalEntries.date) }).from(schema.journalEntries);
+  return (first?.date ?? today).slice(0, 7);
+}
+
+/** Erster Buchungsmonat als Zeitraum, für `zeitraumZaehlt` und `zaehlendeZeitraeume` im Kern */
+export async function ersterBuchungszeitraum(today: string, q: Db | Tx = db): Promise<VatPeriod> {
+  return parsePeriodKey(await ersterBuchungsmonat(today, q))!;
+}
+
+/**
+ * Der älteste abgelaufene Zeitraum ohne Abgabe ab dem ersten Buchungsmonat, wie bei den Fristen (#2103); null, wenn alle
+ * abgegeben sind. Für /umsatzsteuer und die Liquiditätsvorschau; `today` als JJJJ-MM-TT.
+ */
+export async function aeltesterOffenerZeitraum(today: string): Promise<VatPeriod | null> {
+  const [settings, start, abgegeben, kleinunternehmerAm] = await Promise.all([
+    loadFrequencies(),
+    ersterBuchungszeitraum(today),
+    abgegebeneZeitraeume(),
+    kleinunternehmerHistory(),
+  ]);
+  return openFilingPeriod(settings, parsePeriodKey(today.slice(0, 7))!, abgegeben, start, (m) => kleinunternehmerAm(lastDayOfMonth(m.year, m.month)));
 }
 
 export interface FrequencyInput {

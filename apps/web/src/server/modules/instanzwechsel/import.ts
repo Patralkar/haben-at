@@ -1,4 +1,4 @@
-import { EXPENSE_CATEGORY_KEYS } from "@haben/core";
+import { kategorienMit, type ExpenseCategory } from "@haben/core";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { withActor } from "../../db/actor.ts";
@@ -11,6 +11,7 @@ import { mailCommonSchema, putMailTemplates } from "../mail/index.ts";
 import { nummernformateUebernehmen, standardanhaengeUebernehmen } from "../rechnungen/index.ts";
 import {
   artikelUebernehmen,
+  bankverbindungenUebernehmen,
   einheitenUebernehmen,
   einrichtungUebernehmen,
   firmaErgaenzen,
@@ -53,7 +54,7 @@ const ownAccountSchema = z.object({
   kontenrahmen: z.enum(["SKR03", "SKR04"]),
   account: z.string(),
   name: z.string(),
-  parentCategory: z.enum(EXPENSE_CATEGORY_KEYS),
+  parentCategory: z.enum(kategorienMit("eigenesKonto") as [ExpenseCategory, ...ExpenseCategory[]]),
   archivedAt: z.string().min(1).nullable(),
 });
 
@@ -87,6 +88,7 @@ async function uebernehmen(tx: Tx, actor: string, datei: SettingsFile, today: st
   // Einheiten vor den Artikeln, Kontakte vor ihren Ansprechpartnern und Textbausteinen
   await einheitenUebernehmen(tx, datei.units);
   await artikelUebernehmen(tx, datei.articles);
+  await bankverbindungenUebernehmen(tx, datei.bankverbindungen);
   await kontakteUebernehmen(tx, actor, datei.contacts, datei.contactPersons);
   await textbausteineUebernehmen(tx, datei.textBlocks);
   if (datei.company) await alteStandardEinleitungen(tx, datei.company);

@@ -11,7 +11,9 @@ import { SendMailForm } from "../../../components/SendMail.tsx";
 import { formatDate, formatDateTime } from "../../../lib/format.ts";
 import { NoticeBanner } from "../../../components/NoticeBanner.tsx";
 import { useAction } from "../../../lib/use-action.ts";
+import { useBereichAktiv } from "../../../lib/use-bereich.ts";
 import { copyQuoteFn, decideQuote, type getQuoteDetail, invoiceFromQuote } from "../../../server/functions/quotes.ts";
+import { PdfVorschau } from "../../../components/PdfVorschau.tsx";
 import { OutcomeStatus } from "../../../components/Status.tsx";
 
 export type Detail = Awaited<ReturnType<typeof getQuoteDetail>>;
@@ -26,6 +28,7 @@ export function FinalQuote({ data }: { data: Detail }) {
   const toInvoice = useServerFn(invoiceFromQuote);
   const copy = useServerFn(copyQuoteFn);
   const { busy, notice, run } = useAction();
+  const schreiben = useBereichAktiv("rechnungserstellung");
   // Auswahl optionaler und alternativer Positionen; fest, sobald eine Rechnung zum Angebot festgeschrieben ist
   const hasChoices = data.lines.some((l) => l.kind !== null);
   const choicesLocked = billing.some((b) => b.status === "final" && !b.cancelled);
@@ -65,12 +68,7 @@ export function FinalQuote({ data }: { data: Detail }) {
       <NoticeBanner notice={notice} />
 
       <div className="grid-main">
-        <section aria-label="PDF">
-          <iframe className="pdf-frame" src={`/api/angebot/${quote.id}#view=Fit`} title={`PDF des Angebots ${quote.number}`} />
-          <a className="btn pdf-open" href={`/api/angebot/${quote.id}`} target="_blank" rel="noreferrer">
-            PDF öffnen
-          </a>
-        </section>
+        <PdfVorschau src={`/api/angebot/${quote.id}`} title={`PDF des Angebots ${quote.number}`} />
         <div className="stack">
           <AnswerCard data={data} finalAbschlaege={finalAbschlaege} busy={busy} setDecision={setDecision} onInvoice={onInvoice} />
 
@@ -96,7 +94,7 @@ export function FinalQuote({ data }: { data: Detail }) {
             <QuotePlan
               plan={data.plan}
               taxed={quote.taxTreatment === "regulaer"}
-              canBill={quote.decision !== "abgelehnt" && !invoice}
+              canBill={schreiben && quote.decision !== "abgelehnt" && !invoice}
               busy={busy}
               onAbschlag={(row) => void onPlanRow(row)}
               onSchluss={() => void onInvoice("schluss")}
@@ -301,6 +299,7 @@ function AnswerCard({
   onInvoice: (variant?: "abschlag" | "schluss" | null) => void;
 }) {
   const { quote, invoice, listStatus } = data;
+  const schreiben = useBereichAktiv("rechnungserstellung");
   return (
     <section className="card" aria-labelledby="answer-heading">
       <h2 id="answer-heading">
@@ -318,10 +317,12 @@ function AnswerCard({
         <>
           <p className="small muted" style={{ margin: 0 }}>
             {listStatus === "abgelaufen"
-              ? `Das Angebot ist seit dem ${formatDate(quote.validUntil)} abgelaufen. Nimmt der Kunde trotzdem an, kannst du es weiter abrechnen.`
+              ? `Das Angebot ist seit dem ${formatDate(quote.validUntil)} abgelaufen.${schreiben ? " Nimmt der Kunde trotzdem an, kannst du es weiter abrechnen." : ""}`
               : listStatus === "abgelehnt"
                 ? "Als abgelehnt markiert."
-                : "Nimmt der Kunde an, entsteht aus dem Angebot ein Rechnungsentwurf mit denselben Positionen, den du vor dem Festschreiben noch anpassen kannst."}
+                : schreiben
+                  ? "Nimmt der Kunde an, entsteht aus dem Angebot ein Rechnungsentwurf mit denselben Positionen, den du vor dem Festschreiben noch anpassen kannst."
+                  : "Halte hier die Antwort des Kunden fest."}
           </p>
           <div className="actions" style={{ flexWrap: "wrap" }}>
             {quote.decision !== null && (
@@ -329,7 +330,7 @@ function AnswerCard({
                 Antwort zurücknehmen
               </button>
             )}
-            {quote.decision !== "abgelehnt" && (
+            {schreiben && quote.decision !== "abgelehnt" && (
               <>
                 <button type="button" className="btn" onClick={() => void onInvoice("abschlag")} disabled={busy}>
                   Abschlagsrechnung erstellen

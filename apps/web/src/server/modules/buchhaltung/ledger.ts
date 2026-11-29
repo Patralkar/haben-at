@@ -8,13 +8,14 @@ import {
   type Kontenrahmen,
   type PostingLine,
   type SaldenZeile,
+  zeilenFuersJournal,
 } from "@haben/core";
 import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { loadCompany, type Company } from "../stammdaten/index.ts";
 import { db, schema, type Tx } from "../../db/index.ts";
 import { loadOwnAccountParents, refreshOwnAccountNames } from "../eigene-konten/index.ts";
-import { accountName, verrechnungQuellen } from "./journal.ts";
+import { accountName, herkunftVerweise } from "./journal.ts";
 import { UserError } from "../../errors.ts";
 
 /*
@@ -106,7 +107,19 @@ export async function post(tx: Tx, books: Books, posting: Posting): Promise<stri
     );
   }
   // Zeilen ohne Betrag fallen weg, außer sie tragen eine Bemessungsgrundlage (Anteil ohne Steuer bei Ist, #542)
-  const lines = posting.lines.filter((line) => line.debit !== 0 || line.credit !== 0 || (line.basis ?? 0) !== 0);
+  // Konten nach dem Buchungsjahr (#2043, docs/adr/kontenrahmen-ausgaben.md): Die Module kontieren mit den Konten der
+  // neuesten DATEV-Ausgabe, ins Journal kommen die, die im Buchungsjahr galten. Eine Gegenbuchung im Jahr ihrer
+  // Ursprungsbuchung spiegelt deren Konten; sie übergibt dafür die Zeilen, wie sie im Journal stehen, nicht neu gerechnete.
+  const [ursprung] = posting.reversesId
+    ? await tx.select({ date: schema.journalEntries.date }).from(schema.journalEntries).where(eq(schema.journalEntries.id, posting.reversesId))
+    : [];
+  const kontiert = zeilenFuersJournal(books.kontenrahmen, {
+    jahr: Number(year),
+    herkunft: posting.sourceType,
+    ursprungsjahr: ursprung ? Number(ursprung.date.slice(0, 4)) : null,
+    zeilen: posting.lines,
+  });
+  const lines = kontiert.filter((line) => line.debit !== 0 || line.credit !== 0 || (line.basis ?? 0) !== 0);
   if (lines.length > 0) await tx.insert(schema.journalLines).values(lines.map((line) => ({ entryId: entry!.id, ...line })));
   await tx.update(schema.journalEntries).set({ lockedAt: new Date() }).where(eq(schema.journalEntries.id, entry!.id));
   return entry!.id;
@@ -261,6 +274,7 @@ export interface Kontenblatt {
     reversal: boolean;
     invoiceId: string | null;
     documentId: string | null;
+    transactionId: string | null;
   })[];
   soll: Cents;
   haben: Cents;
@@ -300,9 +314,8 @@ export async function kontenblatt(account: string, { from, to }: LedgerRange): P
         .where(inArray(l.entryId, [...new Set(lines.map((x) => x.entryId))]))
     : [];
 
-  // Verrechnungsbuchungen (#786, #877): Die Herkunft führt auf dem Kontenblatt genauso auf Beleg bzw. Rechnung wie im Journal
-  const verrechnungIds = [...new Set(lines.filter((x) => x.sourceType === "verrechnung").map((x) => x.sourceId))];
-  const { belege: verrechnungBelege, rechnungen: verrechnungRechnungen } = await verrechnungQuellen(verrechnungIds);
+  // Die Herkunft führt auf dem Kontenblatt genauso auf Beleg, Rechnung oder Umsatz wie im Journal
+  const herkunft = await herkunftVerweise(lines);
 
   const vortrag = await openingBalances(yearStart(from));
   const eroeffnung = Number(opening?.saldo ?? 0) + (vortrag.balances.get(account) ?? 0);
@@ -314,8 +327,7 @@ export async function kontenblatt(account: string, { from, to }: LedgerRange): P
       sourceType: x.sourceType,
       sourceId: x.sourceId,
       reversal: x.reversesId !== null,
-      invoiceId: verrechnungRechnungen.get(x.sourceId) ?? null,
-      documentId: verrechnungBelege.get(x.sourceId) ?? null,
+      ...herkunft(x),
       date: x.date,
       description: x.description,
       gegenkonten: [...new Set(others.filter((o) => o.entryId === x.entryId && o.account !== account).map((o) => o.account))],

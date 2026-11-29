@@ -7,6 +7,7 @@
  */
 export {
   addInvoiceAttachment,
+  attachmentFileIssue,
   attachmentFileProblem,
   listInvoiceAttachments,
   loadInvoiceAttachment,
@@ -53,6 +54,7 @@ export {
 export {
   createDraftForReference,
   draftInputOf,
+  externalInvoiceSources,
   externalReferenceSchema,
   findInvoiceByReference,
   type ExternalReference,
@@ -60,7 +62,7 @@ export {
 export { rebuildInvoiceLines, type RebuiltInvoice } from "./positionen-nachbilden.ts";
 export { createTakenOverInvoice, type TakenOverInvoice } from "./rechnung-uebernehmen.ts";
 export { copyInvoice } from "./rechnung-kopieren.ts";
-export { invoiceDocumentTotals, invoiceTotalsById, storeInvoiceTaxes } from "./invoice-taxes.ts";
+export { correctionBasis, invoiceDocumentTotals, invoiceTotalsById, storeInvoiceTaxes } from "./invoice-taxes.ts";
 export {
   invoiceTaxReader,
   invoiceTaxYear,
@@ -89,6 +91,7 @@ export { cancelInvoice, createCorrection } from "./invoice-cancellation.ts";
 export { buyerFrom, sellerFrom } from "./invoice-document.ts";
 export { assertCustomer, createDraft, deleteDraft, insertDraft, newDraftDefaults, updateDraft } from "./invoice-drafts.ts";
 export { finalizeInvoice, finalizeIssues } from "./invoice-finalize.ts";
+export { finalizeExternalDraft, type ExternalFinalizeResult, type Versand } from "./external-finalize.ts";
 export { contactNumbering, numbering, setNextNumber } from "./invoice-numbering.ts";
 export { getInvoice, invoiceSummary, listInvoices, type Invoice, type InvoiceLine, type InvoiceListStatus } from "./invoices.ts";
 export { confirmationPdf, deliveryNotePdf, OrderDocumentError } from "./order-documents.ts";
@@ -100,6 +103,7 @@ export { abschlagFromPlan, PlanError, quotePlanOverview, type PlanRowOverview } 
 export {
   copyQuote,
   createQuoteDraft,
+  findQuoteIdByReference,
   deleteQuoteDraft,
   finalizeQuote,
   getQuote,
@@ -124,10 +128,12 @@ export {
   invoiceForDate,
   listRecurring,
   type ImportedRecurring,
-  recurringInputSchema,
+  patchPausedRecurring,
+  RecurringConflict,
   runDueRecurring,
   updateRecurring,
 } from "./recurring.ts";
+export { recurringInputSchema, recurringPatchSchema } from "./recurring-schema.ts";
 export { lastFinalizedByCircle, startRunning, type NumberKind } from "./number-counter.ts";
 export {
   InvoiceSettlementError,
@@ -152,4 +158,5 @@ export {
   type ForeignInvoiceInput,
   type ForeignInvoiceProposal,
 } from "./fremdrechnung.ts";
+export { adoptForeignCancellationFile, foreignCancellationSchema, type ForeignCancellationInput } from "./fremdstorno.ts";
 export { nummernformateUebernehmen, standardanhaengeUebernehmen } from "./uebernahme.ts";

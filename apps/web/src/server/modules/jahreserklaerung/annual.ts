@@ -10,6 +10,7 @@ import {
   type Cents,
   type Prognose,
   type EuerResult,
+  type Aufwandskategorie,
   type ExpenseCategory,
   type PauschaleArt,
   filingPeriodsOfYear,
@@ -155,6 +156,7 @@ export async function ustYear(year: number): Promise<UstYear> {
     // Auch hier Bemessungsgrundlagen in vollen Euro; die Steuerbeträge bleiben centgenau
     kz21: toWholeEuros(total("kz21")),
     kz45: toWholeEuros(total("kz45")),
+    kz60: toWholeEuros(total("kz60")),
     // Kz 650 (E3106101): die Kz 50 der Voranmeldungen aus denselben Journalzeilen, in Kz 81/86 schon enthalten
     kz50: toWholeEuros(await kz50DerVoranmeldungen(year, months, frequencies)),
     kz41: toWholeEuros(total("kz41")),
@@ -231,7 +233,7 @@ export function ustIssues(kleinunternehmer: boolean, data: UstYear, year: number
 // ------------------------------------------------------------------ Anlage EÜR
 
 /** Kategorie der Belege → Zeile der Anlage EÜR; Anlagen über die AfA, die Einfuhrumsatzsteuer als gezahlte Vorsteuer */
-const EUER_CATEGORY_FIELDS: Record<Exclude<ExpenseCategory, "anlage" | "einfuhrumsatzsteuer">, EuerFigureKey> = {
+const EUER_CATEGORY_FIELDS: Record<Aufwandskategorie, EuerFigureKey> = {
   software: "edv",
   edv: "edv",
   // Anlage EÜR 2025: Erhaltungsaufwendungen (Zeile 48, Kz 225) und Miete/Pacht für Geschäftsräume (Zeile 39, Kz 150)
@@ -303,12 +305,15 @@ function euerFigures(euer: EuerResult): EuerFigures {
         einnahmenKleinunternehmer: "kleinunternehmer",
         einnahmenSteuerpflichtig: "steuerpflichtig",
         einnahmenSteuerfrei: "steuerfrei",
+        // Zeile 19 „Veräußerung oder Entnahme von Anlagevermögen“ (E6000801), Entnahme einer Anlage (#1970)
+        anlagenabgang: "anlagenabgang",
         privateKfz: "privateKfz",
         sachentnahmen: "sachentnahmen",
         vereinnahmteUst: "vereinnahmteUst",
         ustEntnahmen: "vereinnahmteUst",
         erstatteteUst: "erstatteteUst",
         afa: "afaBeweglich",
+        sonderAfa: "sonderAfa",
         gwg: "gwg",
         sammelposten: "sammelposten",
         restbuchwert: "restbuchwert",
@@ -420,11 +425,13 @@ export async function euerYear(year: number): Promise<EuerYear> {
       // Zugänge des Jahres stehen wie bei EasyCash&Tax im Buchwert zu Beginn
       buchwertBeginn: a.year!.opening + a.year!.addition,
       afa: a.year!.depreciation,
+      sonderAfa: a.year!.specialDepreciation,
       abgang: a.year!.disposal,
       buchwertEnde: a.year!.closing,
       // Antrieb ist bei erfasster Privatnutzung und bei der AfA nach § 7 Abs. 2a EStG bekannt; sonst gilt das Kfz als Verbrenner
       ...(a.kind === "kfz" ? { elektro: a.method === "elektro" || (a.privateUse ? a.privateUse.drive !== "verbrenner" : false) } : {}),
     }));
+
   const pendingAssets = assets.filter((a) => a.pending).length;
   return {
     year,
