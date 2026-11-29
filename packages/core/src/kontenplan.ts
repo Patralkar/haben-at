@@ -8,9 +8,6 @@ import { isKapitalgesellschaft, type Rechtsform } from "./rechtsform.ts";
 export type Kontenrahmen = "SKR03" | "SKR04";
 export type Versteuerung = "ist" | "soll";
 
-/** Frühere Haben-Konten bleiben für Bestandsauswertungen und Gegenbuchungen erhalten; neue Erlöse folgen DATEV 2026. */
-export const KLEINUNTERNEHMER_FRUEHERE_KONTEN = { SKR03: "8195", SKR04: "4185" } as const;
-
 /** Konten, die Haben bisher bebucht. Vor dem Echtbetrieb mit dem Steuerberater abgleichen. */
 export const ACCOUNTS = {
   SKR03: {
@@ -20,6 +17,7 @@ export const ACCOUNTS = {
     erloese: { 1900: "8400", 700: "8300", 0: "8200" },
     erloeseSonder: {
       reverse_charge: "8336",
+      bauleistung_13b: "8337",
       drittland: "8338",
       eu_sonstige: "8339",
       ig_lieferung: "8125",
@@ -93,6 +91,7 @@ export const ACCOUNTS = {
     erloese: { 1900: "4400", 700: "4300", 0: "4200" },
     erloeseSonder: {
       reverse_charge: "4336",
+      bauleistung_13b: "4337",
       drittland: "4338",
       eu_sonstige: "4339",
       ig_lieferung: "4125",
@@ -152,63 +151,133 @@ export function ownerAccount(kontenrahmen: Kontenrahmen, rechtsform: Rechtsform,
 }
 
 /**
- * Ausgabenkategorien für Belege mit Aufwandskonto je Kontenrahmen.
+ * Was eine Ausgabenkategorie kann. Jede Kategorie nennt unter `nicht`, was für sie nicht gilt; so beantwortet eine neue
+ * Kategorie jede Frage an einer Stelle, statt in verstreuten Listen zu fehlen (#1975):
+ *
+ * - `aufwand`: Betriebsausgabe in EÜR und BWA. Nicht beim Anlagegut (wirkt über die AfA), bei der Einfuhrumsatzsteuer
+ *   (ist Vorsteuer, Kz 62) und bei der Privatentnahme (#1975): Sie ist keine Betriebsausgabe (§ 4 Abs. 1 Satz 2,
+ *   § 12 Nr. 1 EStG).
+ * - `direkt`: unter „Direkt buchen“ ohne Beleg wählbar. Nicht, wo es den Beleg braucht: Anlagegut und geringwertiges
+ *   Wirtschaftsgut für das Anlagenverzeichnis, Einfuhrumsatzsteuer für den Bescheid des Zolls, Bewirtung für den
+ *   Bewirtungsbeleg (§ 4 Abs. 5 Satz 1 Nr. 2 Satz 2 EStG), Geschenke für die Empfänger (§ 4 Abs. 7 EStG); und nicht bei
+ *   Kontoführung und Gebühren, die „Direkt buchen“ schon als eigenen Eintrag hat, und bei der Privatentnahme: Sie
+ *   entsteht nur in einer Aufteilung.
+ * - `eigenesKonto`: Elternkategorie eines eigenen Sachkontos (#270). Nicht bei Kategorien ohne Aufwandsbuchung, mit eigener
+ *   Behandlung oder als Wareneinsatz: Anlagegut, Hardware, Einfuhrumsatzsteuer, Kontoführung, Wareneinkauf, Fremdleistungen,
+ *   Kfz-Steuer und Privatentnahme, für die niemand ein Sachkonto anlegt. Zusätzlich muss das Konto in der Aufwandsklasse
+ *   liegen (ownAccountParents).
+ * - `dauerbeleg`: Vorlage für wiederkehrende Belege. Nicht beim Anlagegut, das je Anschaffung eine eigene Anlage wird, und
+ *   nicht bei der Privatentnahme: Eine wiederkehrende Entnahme ist keine Vorlage.
+ */
+export type KategorieEigenschaft = "aufwand" | "direkt" | "eigenesKonto" | "dauerbeleg";
+
+interface Kategoriesteckbrief {
+  label: string;
+  SKR03: string;
+  SKR04: string;
+  /** Was für die Kategorie nicht gilt; leer = alles */
+  nicht: readonly KategorieEigenschaft[];
+}
+
+/**
+ * Ausgabenkategorien für Belege mit Aufwandskonto je Kontenrahmen und ihrem Steckbrief (KategorieEigenschaft).
  * Vor dem Echtbetrieb mit dem Steuerberater abgleichen.
  */
 export const EXPENSE_CATEGORIES = {
-  software: { label: "Software und Lizenzen", SKR03: "4964", SKR04: "6837" },
-  edv: { label: "Hosting und IT-Dienste", SKR03: "4806", SKR04: "6495" },
+  software: { label: "Software und Lizenzen", SKR03: "4964", SKR04: "6837", nicht: [] },
+  edv: { label: "Hosting und IT-Dienste", SKR03: "4806", SKR04: "6495", nicht: [] },
   // DATEV „Reparaturen und Instandhaltung von anderen Anlagen und Betriebs- und Geschäftsausstattung“ (#312); EDV und Kfz
   // haben eigene Kategorien
-  reparatur: { label: "Reparatur und Instandhaltung (Ausstattung, ohne EDV und Kfz)", SKR03: "4805", SKR04: "6470" },
+  reparatur: { label: "Reparatur und Instandhaltung (Ausstattung, ohne EDV und Kfz)", SKR03: "4805", SKR04: "6470", nicht: [] },
   // DATEV „Miete (unbewegliche Wirtschaftsgüter)“: Geschäftsräume und betrieblich genutzte Grundstücke (#312)
-  miete: { label: "Miete für Geschäftsräume", SKR03: "4210", SKR04: "6310" },
-  hardware: { label: "Hardware (GWG bis 800 € netto)", SKR03: "0480", SKR04: "0670" },
-  telefon: { label: "Telefon", SKR03: "4920", SKR04: "6805" },
-  internet: { label: "Internet", SKR03: "4925", SKR04: "6810" },
-  buero: { label: "Bürobedarf", SKR03: "4930", SKR04: "6815" },
+  miete: { label: "Miete für Geschäftsräume", SKR03: "4210", SKR04: "6310", nicht: [] },
+  hardware: { label: "Hardware (GWG bis 800 € netto)", SKR03: "0480", SKR04: "0670", nicht: ["direkt", "eigenesKonto"] },
+  telefon: { label: "Telefon", SKR03: "4920", SKR04: "6805", nicht: [] },
+  internet: { label: "Internet", SKR03: "4925", SKR04: "6810", nicht: [] },
+  buero: { label: "Bürobedarf", SKR03: "4930", SKR04: "6815", nicht: [] },
   // DATEV „Sonstiger Betriebsbedarf“: laufendes Verbrauchsmaterial außer Bürobedarf (#312)
-  betriebsbedarf: { label: "Sonstiger Betriebsbedarf", SKR03: "4980", SKR04: "6850" },
-  literatur: { label: "Fachliteratur", SKR03: "4940", SKR04: "6820" },
-  fortbildung: { label: "Fortbildung", SKR03: "4945", SKR04: "6821" },
-  fahrtkosten: { label: "Reisekosten: Fahrten", SKR03: "4673", SKR04: "6673" },
-  uebernachtung: { label: "Reisekosten: Übernachtung", SKR03: "4676", SKR04: "6680" },
-  porto: { label: "Porto", SKR03: "4910", SKR04: "6800" },
-  werbung: { label: "Werbung", SKR03: "4600", SKR04: "6600" },
+  betriebsbedarf: { label: "Sonstiger Betriebsbedarf", SKR03: "4980", SKR04: "6850", nicht: [] },
+  literatur: { label: "Fachliteratur", SKR03: "4940", SKR04: "6820", nicht: [] },
+  fortbildung: { label: "Fortbildung", SKR03: "4945", SKR04: "6821", nicht: [] },
+  fahrtkosten: { label: "Reisekosten: Fahrten", SKR03: "4673", SKR04: "6673", nicht: [] },
+  uebernachtung: { label: "Reisekosten: Übernachtung", SKR03: "4676", SKR04: "6680", nicht: [] },
+  porto: { label: "Porto", SKR03: "4910", SKR04: "6800", nicht: [] },
+  werbung: { label: "Werbung", SKR03: "4600", SKR04: "6600", nicht: [] },
   // Bewirtung: 70 % Betriebsausgabe, die Vorsteuer voll (§ 4 Abs. 5 Nr. 2 EStG); die Aufteilung macht die EÜR
-  bewirtung: { label: "Bewirtung von Geschäftspartnern (70 % abziehbar)", SKR03: "4650", SKR04: "6640" },
-  geschenke: { label: "Geschenke an Geschäftspartner (bis 50 € je Empfänger und Jahr)", SKR03: "4630", SKR04: "6610" },
-  beratung: { label: "Rechts- und Beratungskosten", SKR03: "4950", SKR04: "6825" },
-  buchfuehrung: { label: "Buchführung und Steuerberatung", SKR03: "4955", SKR04: "6830" },
+  bewirtung: { label: "Bewirtung von Geschäftspartnern (70 % abziehbar)", SKR03: "4650", SKR04: "6640", nicht: ["direkt"] },
+  geschenke: { label: "Geschenke an Geschäftspartner (bis 50 € je Empfänger und Jahr)", SKR03: "4630", SKR04: "6610", nicht: ["direkt"] },
+  beratung: { label: "Rechts- und Beratungskosten", SKR03: "4950", SKR04: "6825", nicht: [] },
+  buchfuehrung: { label: "Buchführung und Steuerberatung", SKR03: "4955", SKR04: "6830", nicht: [] },
   // Waren zum Weiterverkauf; DATEV „Wareneingang“, Vorsteuer je nach Beleg
-  wareneinkauf: { label: "Wareneinkauf (Handelsware)", SKR03: "3200", SKR04: "5200" },
-  fremdleistung: { label: "Fremdleistungen", SKR03: "3100", SKR04: "5900" },
-  geldverkehr: { label: "Kontoführung und Gebühren", SKR03: "4970", SKR04: "6855" },
-  kfzBetrieb: { label: "Kfz: Laden, Tanken, Wartung", SKR03: "4530", SKR04: "6530" },
-  kfzVersicherung: { label: "Kfz: Versicherung", SKR03: "4520", SKR04: "6520" },
-  kfzSteuer: { label: "Kfz: Steuer", SKR03: "4510", SKR04: "7685" },
-  kfzReparatur: { label: "Kfz: Reparaturen", SKR03: "4540", SKR04: "6540" },
-  kfzLeasing: { label: "Kfz: Leasing", SKR03: "4570", SKR04: "6560" },
+  wareneinkauf: { label: "Wareneinkauf (Handelsware)", SKR03: "3200", SKR04: "5200", nicht: ["eigenesKonto"] },
+  fremdleistung: { label: "Fremdleistungen", SKR03: "3100", SKR04: "5900", nicht: ["eigenesKonto"] },
+  geldverkehr: { label: "Kontoführung und Gebühren", SKR03: "4970", SKR04: "6855", nicht: ["direkt", "eigenesKonto"] },
+  kfzBetrieb: { label: "Kfz: Laden, Tanken, Wartung", SKR03: "4530", SKR04: "6530", nicht: [] },
+  kfzVersicherung: { label: "Kfz: Versicherung", SKR03: "4520", SKR04: "6520", nicht: [] },
+  kfzSteuer: { label: "Kfz: Steuer", SKR03: "4510", SKR04: "7685", nicht: ["eigenesKonto"] },
+  kfzReparatur: { label: "Kfz: Reparaturen", SKR03: "4540", SKR04: "6540", nicht: [] },
+  kfzLeasing: { label: "Kfz: Leasing", SKR03: "4570", SKR04: "6560", nicht: [] },
   // DATEV „Sonstige Fahrzeugkosten“: was nicht Laden/Tanken, Versicherung, Steuer, Reparatur oder Leasing ist (#312)
-  kfzSonstige: { label: "Kfz: sonstige Kosten", SKR03: "4580", SKR04: "6570" },
-  versicherung: { label: "Versicherungen", SKR03: "4360", SKR04: "6400" },
-  beitraege: { label: "Beiträge", SKR03: "4380", SKR04: "6420" },
+  kfzSonstige: { label: "Kfz: sonstige Kosten", SKR03: "4580", SKR04: "6570", nicht: [] },
+  versicherung: { label: "Versicherungen", SKR03: "4360", SKR04: "6400", nicht: [] },
+  beitraege: { label: "Beiträge", SKR03: "4380", SKR04: "6420", nicht: [] },
   // Personalaufwand (soziale Abgaben, § 275 Abs. 2 Nr. 6b HGB), DATEV „Beiträge zur Berufsgenossenschaft“ (#312)
-  berufsgenossenschaft: { label: "Beiträge zur Berufsgenossenschaft", SKR03: "4138", SKR04: "6120" },
+  berufsgenossenschaft: { label: "Beiträge zur Berufsgenossenschaft", SKR03: "4138", SKR04: "6120", nicht: [] },
   // DATEV „Versorgungskassen“: betriebliche Altersversorgung der Arbeitnehmer (§ 4c EStG). Die eigene Vorsorge des
   // Inhabers ist keine Betriebsausgabe (§ 12 Nr. 1 EStG), sie ist eine Entnahme (#312)
-  versorgungskassen: { label: "Versorgungskassen (Altersversorgung der Arbeitnehmer)", SKR03: "4160", SKR04: "6150" },
-  sonstiges: { label: "Sonstiger Aufwand", SKR03: "4900", SKR04: "6300" },
+  versorgungskassen: { label: "Versorgungskassen (Altersversorgung der Arbeitnehmer)", SKR03: "4160", SKR04: "6150", nicht: [] },
+  sonstiges: { label: "Sonstiger Aufwand", SKR03: "4900", SKR04: "6300", nicht: [] },
   // Kein Aufwand: gebucht wird auf das Anlagekonto der Anlage, abgeschrieben über das Anlagenverzeichnis
-  anlage: { label: "Anlagegut (wird abgeschrieben)", SKR03: "0490", SKR04: "0690" },
+  anlage: { label: "Anlagegut (wird abgeschrieben)", SKR03: "0490", SKR04: "0690", nicht: ["aufwand", "direkt", "eigenesKonto", "dauerbeleg"] },
   // Kein Aufwand: Bescheid des Zolls über die Einfuhrumsatzsteuer, der ganze Betrag ist Vorsteuer (§ 15 Abs. 1 Satz 1 Nr. 2
   // UStG, Kz 62); DATEV-Kontenrahmen 2026 „Entstandene Einfuhrumsatzsteuer“ (SKR03 1588, SKR04 1433)
-  einfuhrumsatzsteuer: { label: "Einfuhrumsatzsteuer (Bescheid des Zolls)", SKR03: "1588", SKR04: "1433" },
-} as const;
+  einfuhrumsatzsteuer: { label: "Einfuhrumsatzsteuer (Bescheid des Zolls)", SKR03: "1588", SKR04: "1433", nicht: ["aufwand", "direkt", "eigenesKonto"] },
+  // Kein Aufwand: die Privatentnahme (#1975). Sie steht brutto auf dem Entnahmekonto und trägt keine Vorsteuer: Eine
+  // Entnahme ist keine Betriebsausgabe (§ 4 Abs. 1 Satz 2, § 12 Nr. 1 EStG), abziehbar ist nur die betriebliche
+  // Verwendung (§ 15 Abs. 1 Satz 1 Nr. 1 UStG). Sie entsteht nur als Zeile einer Aufteilung, nicht als Kategorie eines
+  // Belegs (BELEGKATEGORIEN), und nur im Einzelunternehmen; GmbH und UG kennen kein Privat.
+  privatentnahme: { label: "Privatentnahme", SKR03: "1800", SKR04: "2100", nicht: ["aufwand", "direkt", "eigenesKonto", "dauerbeleg"] },
+} as const satisfies Record<string, Kategoriesteckbrief>;
 
 export type ExpenseCategory = keyof typeof EXPENSE_CATEGORIES;
 
 export const EXPENSE_CATEGORY_KEYS = Object.keys(EXPENSE_CATEGORIES) as [ExpenseCategory, ...ExpenseCategory[]];
+
+/**
+ * Die Kategorie der Privatentnahme (#1975); sie steht nur als Zeile einer Aufteilung, nie am ganzen Beleg
+ */
+export const PRIVATENTNAHME = "privatentnahme" as const satisfies ExpenseCategory;
+
+/** Ob eine Kategorie die Privatentnahme ist; die eine Stelle, an der das entschieden wird */
+export function istPrivatentnahme(kategorie: string): boolean {
+  return kategorie === PRIVATENTNAHME;
+}
+
+/**
+ * Kategorien, die ein Beleg tragen darf: Belegkategorie, Aufteilungszeile, KI-Auslesung, Vorgabe des Lieferanten,
+ * Vorbelegung des Privatanteils. Die Privatentnahme fehlt: Ein Beleg nur mit Entnahme hat keinen Betriebsanteil und
+ * keinen Vorsteuerabzug; sie entsteht erst beim Abspalten eines Privatanteils als eigene Zeile (#1975).
+ *
+ * Der Steckbrief kennt dafür keine Eigenschaft; die eine Ausnahme steht deshalb hier an dieser Stelle statt in jeder
+ * Auswahl einzeln.
+ */
+export const BELEGKATEGORIEN = EXPENSE_CATEGORY_KEYS.filter((k) => k !== PRIVATENTNAHME) as [ExpenseCategory, ...ExpenseCategory[]];
+
+/** Ob die Kategorie die Eigenschaft hat (KategorieEigenschaft); eine unbekannte Kategorie hat keine */
+export function hatEigenschaft(kategorie: string, eigenschaft: KategorieEigenschaft): boolean {
+  if (!Object.hasOwn(EXPENSE_CATEGORIES, kategorie)) return false;
+  return !(EXPENSE_CATEGORIES[kategorie as ExpenseCategory].nicht as readonly string[]).includes(eigenschaft);
+}
+
+/** Die Kategorien mit der Eigenschaft, in der Reihenfolge der Tabelle */
+export function kategorienMit(eigenschaft: KategorieEigenschaft): ExpenseCategory[] {
+  return EXPENSE_CATEGORY_KEYS.filter((kategorie) => hatEigenschaft(kategorie, eigenschaft));
+}
+
+/** Kategorie, die eine Betriebsausgabe ist; abgeleitet aus dem Steckbrief, damit ein Record je Aufwand vollständig sein muss */
+export type Aufwandskategorie = {
+  [K in ExpenseCategory]: "aufwand" extends (typeof EXPENSE_CATEGORIES)[K]["nicht"][number] ? never : K;
+}[ExpenseCategory];
 
 /**
  * Anzeige einer Ausgabekategorie mit der Nummer ihres Kontos im Kontenrahmen der Firma („6805 · Telefon“, #1438), nur für die
@@ -223,105 +292,4 @@ export function kategorieMitKonto(kontenrahmen: Kontenrahmen, kategorie: string)
   return `${eintrag[kontenrahmen]} · ${eintrag.label}`;
 }
 
-export const ACCOUNT_NAMES: Record<Kontenrahmen, Record<string, string>> = {
-  SKR03: {
-    // Kapitalgesellschaft: Gesellschafter und Eigenkapital (DATEV-Kontenrahmen SKR03 2026, Art.-Nr. 11174)
-    "0730": "Verbindlichkeiten gegenüber Gesellschaftern",
-    "0731": "Verbindlichkeiten gegenüber Gesellschaftern, Restlaufzeit bis 1 Jahr",
-    "0740": "Verbindlichkeiten gegenüber Gesellschaftern, Restlaufzeit 1 bis 5 Jahre",
-    "0750": "Verbindlichkeiten gegenüber Gesellschaftern, Restlaufzeit größer 5 Jahre",
-    "0800": "Gezeichnetes Kapital",
-    // Steuern vom Einkommen und Ertrag und ihre Rückstellungen (koerperschaft.ts)
-    "0955": "Steuerrückstellungen",
-    "0956": "Gewerbesteuerrückstellung nach § 4 Abs. 5b EStG",
-    "0963": "Körperschaftsteuerrückstellung",
-    "2200": "Körperschaftsteuer",
-    "2208": "Solidaritätszuschlag",
-    "4320": "Gewerbesteuer",
-    "0860": "Gewinnvortrag vor Verwendung",
-    "0868": "Verlustvortrag vor Verwendung",
-    "1000": "Kasse",
-    "1200": "Bank",
-    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => [`136${i}`, "Verrechnungskonto Zahlungsdienstleister"])),
-    "1400": "Forderungen aus Lieferungen und Leistungen",
-    "1761": "Umsatzsteuer nicht fällig 7 %",
-    "1766": "Umsatzsteuer nicht fällig 19 %",
-    "1771": "Umsatzsteuer 7 %",
-    "1776": "Umsatzsteuer 19 %",
-    "1787": "Umsatzsteuer nach § 13b UStG",
-    "1548": "Vorsteuer in Folgeperiode/im Folgejahr abziehbar",
-    "1590": "Verrechnungskonto (durchlaufende Posten)",
-    "1572": "Abziehbare Vorsteuer aus innergemeinschaftlichem Erwerb",
-    "1574": "Abziehbare Vorsteuer aus innergemeinschaftlichem Erwerb 19 %",
-    "1772": "Umsatzsteuer aus innergemeinschaftlichem Erwerb",
-    "1774": "Umsatzsteuer aus innergemeinschaftlichem Erwerb 19 %",
-    "8120": "Steuerfreie Umsätze § 4 Nr. 1a UStG",
-    "8125": "Steuerfreie innergemeinschaftliche Lieferungen § 4 Nr. 1b UStG",
-    "2150": "Aufwendungen aus der Währungsumrechnung",
-    "2400": "Forderungsverluste (übliche Höhe)",
-    "2650": "Sonstige Zinsen und ähnliche Erträge",
-    "2660": "Erträge aus der Währungsumrechnung",
-    "2742": "Versicherungsentschädigungen und Schadenersatzleistungen",
-    "3730": "Erhaltene Skonti",
-    "8730": "Gewährte Skonti",
-    "8100": "Steuerfreie Umsätze § 4 Nr. 8 ff. UStG",
-    "8192": "Erlöse als Kleinunternehmer § 19 UStG",
-    "8195": "Erlöse als Kleinunternehmer § 19 UStG",
-    "8200": "Erlöse",
-    "8300": "Erlöse 7 % USt",
-    "8336": "Erlöse aus im anderen EU-Land steuerpflichtigen sonstigen Leistungen (Reverse Charge)",
-    "8338": "Erlöse aus im Drittland steuerbaren Leistungen",
-    "8339": "Erlöse aus im anderen EU-Land steuerbaren Leistungen, im Inland nicht steuerbare Umsätze",
-    "8400": "Erlöse 19 % USt",
-    "9000": "Saldenvorträge Sachkonten",
-  },
-  SKR04: {
-    "1200": "Forderungen aus Lieferungen und Leistungen",
-    "1600": "Kasse",
-    "1800": "Bank",
-    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => [`146${i}`, "Verrechnungskonto Zahlungsdienstleister"])),
-    // Kapitalgesellschaft: Gesellschafter und Eigenkapital (DATEV-Kontenrahmen SKR04 2026, Art.-Nr. 11175)
-    "2900": "Gezeichnetes Kapital",
-    "3020": "Steuerrückstellungen",
-    "3035": "Gewerbesteuerrückstellung nach § 4 Abs. 5b EStG",
-    "3040": "Körperschaftsteuerrückstellung",
-    "7600": "Körperschaftsteuer",
-    "7608": "Solidaritätszuschlag",
-    "7610": "Gewerbesteuer",
-    "2970": "Gewinnvortrag vor Verwendung",
-    "2978": "Verlustvortrag vor Verwendung",
-    "3510": "Verbindlichkeiten gegenüber Gesellschaftern",
-    "3511": "Verbindlichkeiten gegenüber Gesellschaftern, Restlaufzeit bis 1 Jahr",
-    "3514": "Verbindlichkeiten gegenüber Gesellschaftern, Restlaufzeit 1 bis 5 Jahre",
-    "3801": "Umsatzsteuer 7 %",
-    "3806": "Umsatzsteuer 19 %",
-    "3837": "Umsatzsteuer nach § 13b UStG",
-    "1434": "Vorsteuer in Folgeperiode/im Folgejahr abziehbar",
-    "1370": "Verrechnungskonto (durchlaufende Posten)",
-    "1402": "Abziehbare Vorsteuer aus innergemeinschaftlichem Erwerb",
-    "1404": "Abziehbare Vorsteuer aus innergemeinschaftlichem Erwerb 19 %",
-    "3802": "Umsatzsteuer aus innergemeinschaftlichem Erwerb",
-    "3804": "Umsatzsteuer aus innergemeinschaftlichem Erwerb 19 %",
-    "4120": "Steuerfreie Umsätze § 4 Nr. 1a UStG",
-    "4125": "Steuerfreie innergemeinschaftliche Lieferungen § 4 Nr. 1b UStG",
-    "3811": "Umsatzsteuer nicht fällig 7 %",
-    "3816": "Umsatzsteuer nicht fällig 19 %",
-    "4100": "Steuerfreie Umsätze § 4 Nr. 8 ff. UStG",
-    "4184": "Erlöse als Kleinunternehmer § 19 UStG",
-    "4185": "Erlöse als Kleinunternehmer § 19 UStG",
-    "4200": "Erlöse",
-    "4300": "Erlöse 7 % USt",
-    "4336": "Erlöse aus im anderen EU-Land steuerpflichtigen sonstigen Leistungen (Reverse Charge)",
-    "4338": "Erlöse aus im Drittland steuerbaren Leistungen",
-    "4339": "Erlöse aus im anderen EU-Land steuerbaren Leistungen, im Inland nicht steuerbare Umsätze",
-    "4400": "Erlöse 19 % USt",
-    "4730": "Gewährte Skonti",
-    "4840": "Erträge aus der Währungsumrechnung",
-    "4970": "Versicherungsentschädigungen und Schadenersatzleistungen",
-    "5730": "Erhaltene Skonti",
-    "6880": "Aufwendungen aus der Währungsumrechnung",
-    "6930": "Forderungsverluste (übliche Höhe)",
-    "7100": "Sonstige Zinsen und ähnliche Erträge",
-    "9000": "Saldenvorträge Sachkonten",
-  },
-};
+export { ACCOUNT_NAMES } from "./kontennamen.ts";

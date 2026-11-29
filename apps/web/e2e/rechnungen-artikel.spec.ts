@@ -45,7 +45,7 @@ const go = (path: string) => gehe(page, path);
 
 test("Artikelkatalog: anlegen und im Rechnungseditor einfügen", async () => {
   await go("/artikel");
-  await page.getByRole("button", { name: "Neuer Artikel" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Artikel" }).click();
   const form = page.getByRole("form", { name: "Neuer Artikel" });
   await form.getByLabel("Bezeichnung").fill("Beratung Softwarearchitektur");
   await form.getByLabel("Artikelnummer (optional)").fill("B-01");
@@ -114,7 +114,7 @@ test("Eigene Einheiten: in den Einstellungen anlegen, im Artikel und in der Rech
   await expect(karte.getByRole("row", { name: /m² \(archiviert\)/ })).toBeVisible();
 
   await go("/artikel");
-  await page.getByRole("button", { name: "Neuer Artikel" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Artikel" }).click();
   const form = page.getByRole("form", { name: "Neuer Artikel" });
   await expect(form.getByLabel("Einheit").locator("option", { hasText: "m²" })).toHaveCount(0);
   await form.getByLabel("Bezeichnung").fill("Nachhilfe Mathematik");
@@ -143,7 +143,7 @@ test("Eigene Einheiten: in den Einstellungen anlegen, im Artikel und in der Rech
 
 test("Positionstext: Artikel mit Bezeichnung und Text, die Vorschau zeigt beides", async () => {
   await go("/artikel");
-  await page.getByRole("button", { name: "Neuer Artikel" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Artikel" }).click();
   const form = page.getByRole("form", { name: "Neuer Artikel" });
   await form.getByLabel("Bezeichnung").fill("Website-Relaunch");
   await form.getByLabel("Text zur Position (optional)").fill("Konzeption, Design und Umsetzung");
@@ -194,7 +194,7 @@ test("Positionstext: ein einzeiliger Artikel lässt bei der Auswahl den eigenen 
 
 test("Textbausteine: Kopftext für einen Kunden anlegen und im Rechnungseditor einfügen", async () => {
   await go("/textbausteine");
-  await page.getByRole("button", { name: "Neuer Textbaustein" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Textbaustein" }).click();
   const form = page.getByRole("form", { name: "Neuer Textbaustein" });
   await form.getByLabel("Bezeichnung").fill("Bestellnummer Nordwerk");
   await form.getByRole("textbox", { name: "Text", exact: true }).fill("Bestellnummer 4500012345 laut Rahmenvertrag 2026.");
@@ -227,17 +227,54 @@ test("Textbausteine: Kopftext für einen Kunden anlegen und im Rechnungseditor e
   await expect(insert).toHaveValue("");
 });
 
-// Die allgemeine Regel für Knopfzeilen (Knöpfe füllen die Zeile) steht vor der des Seitenkopfs und darf sie nicht schlagen: Im
-// Kopf scrollt die Zeile am Handy seitlich, die Knöpfe schrumpfen nicht und ihre Beschriftung bricht nicht um (DESIGN.md › Seitenkopf)
-test("Handy: Knöpfe im Seitenkopf schrumpfen nicht, die Zeile scrollt seitlich", async () => {
+test("Textbausteine: Löschen fragt nach, Abbrechen behält den Baustein, Löschen nimmt ihn weg (#1896)", async () => {
+  await go("/textbausteine");
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Textbaustein" }).click();
+  const form = page.getByRole("form", { name: "Neuer Textbaustein" });
+  await form.getByLabel("Bezeichnung").fill("Probetext zum Löschen");
+  await form.getByRole("textbox", { name: "Text", exact: true }).fill("Nur zum Ausprobieren.");
+  await form.getByRole("button", { name: "Anlegen" }).click();
+  const liste = page.getByRole("region", { name: "Textbausteine" });
+  await expect(liste).toContainText("Probetext zum Löschen");
+
+  await liste.getByRole("button", { name: "Probetext zum Löschen löschen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Textbaustein „Probetext zum Löschen“ löschen?" });
+  await expect(dialog).toContainText("behalten ihren Text");
+  // Aktiv: Der Dialog rät, ihn stattdessen zu archivieren
+  await expect(dialog).toContainText("steht danach nicht mehr zur Auswahl");
+  await expect(dialog).toContainText("archiviere ihn stattdessen");
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(liste).toContainText("Probetext zum Löschen");
+
+  // Archiviert steht er schon nicht mehr zur Auswahl: kein Rat zum Archivieren, löschen geht trotzdem
+  await liste.getByRole("button", { name: "Probetext zum Löschen archivieren" }).click();
+  await liste.getByRole("button", { name: /^Archiviert/ }).click();
+  await liste.getByRole("button", { name: "Probetext zum Löschen löschen" }).click();
+  await expect(dialog).toContainText("lässt sich danach nicht wiederherstellen");
+  await expect(dialog).not.toContainText("archiviere ihn stattdessen");
+  await dialog.getByRole("button", { name: "Löschen" }).click();
+  await expect(page.getByText("Textbaustein gelöscht.")).toBeVisible();
+  await expect(liste).not.toContainText("Probetext zum Löschen");
+  // Auch nicht wieder unter den aktiven
+  await liste.getByRole("button", { name: /^Aktiv/ }).click();
+  await expect(liste).not.toContainText("Probetext zum Löschen");
+});
+
+// Kopf-Aktionen am Handy brechen um, statt seitlich aus dem Bild zu laufen (#1790); die Hauptaktion schließt rechts ab
+test("Handy: Knöpfe im Seitenkopf brechen um, ohne aus dem Bild zu ragen", async () => {
   const vorher = page.viewportSize();
   await page.setViewportSize(HANDY);
   try {
     await go("/bank");
-    const knoepfe = page.locator(".main > .page-head .actions > .btn");
-    await expect(knoepfe.first()).toBeVisible();
-    const schrumpfen = await knoepfe.evaluateAll((alle) => alle.map((k) => getComputedStyle(k).flexShrink));
-    expect(schrumpfen).toEqual(schrumpfen.map(() => "0"));
+    const aktionen = page.locator(".main > .page-head .actions");
+    await expect(aktionen).toBeVisible();
+    await expect(aktionen).toHaveCSS("flex-wrap", "wrap");
+    const ueberlauf = await aktionen.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(ueberlauf).toBeLessThanOrEqual(1);
+    const verbinden = aktionen.getByRole("button", { name: "Konto verbinden" });
+    await expect(verbinden).toBeVisible();
+    const [zeileBox, knopfBox] = [await aktionen.boundingBox(), await verbinden.boundingBox()];
+    expect(Math.abs(knopfBox!.x + knopfBox!.width - (zeileBox!.x + zeileBox!.width))).toBeLessThanOrEqual(1);
   } finally {
     if (vorher) await page.setViewportSize(vorher);
   }
@@ -422,7 +459,7 @@ test("Textknöpfe: ein Klick zwischen die Knöpfe lässt Leiste und Markierung s
 
 test("Artikel und Textbausteine: die Liste zeigt die Auszeichnung statt der Zeichen", async () => {
   await go("/artikel");
-  await page.getByRole("button", { name: "Neuer Artikel" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Artikel" }).click();
   const artikel = page.getByRole("form", { name: "Neuer Artikel" });
   await artikel.getByLabel("Bezeichnung").fill("Wartung mit Auszeichnung");
   await artikel.getByLabel("Text zur Position (optional)").fill("Monatliche Wartung");
@@ -437,7 +474,7 @@ test("Artikel und Textbausteine: die Liste zeigt die Auszeichnung statt der Zeic
   await expect(zeile).not.toContainText("*Monatliche*");
 
   await go("/textbausteine");
-  await page.getByRole("button", { name: "Neuer Textbaustein" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Textbaustein" }).click();
   const baustein = page.getByRole("form", { name: "Neuer Textbaustein" });
   await baustein.getByLabel("Bezeichnung").fill("Baustein mit Auszeichnung");
   await baustein.getByRole("textbox", { name: "Text", exact: true }).fill("Bitte *sofort* zahlen");
@@ -465,7 +502,7 @@ test("Textknöpfe: auf dem Handy liegt die Leiste auch bei einem hochgescrollten
   });
   const handy = await context.newPage();
   await gehe(handy, "/textbausteine");
-  await handy.getByRole("button", { name: "Neuer Textbaustein" }).click();
+  await handy.locator(".page-head").getByRole("button", { name: "Neuer Textbaustein" }).click();
   const text = handy.getByRole("form", { name: "Neuer Textbaustein" }).getByLabel("Text", { exact: true });
   await text.fill(["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "Wartung"].join("\n"));
   const zeileZuSehen = await text.evaluate((feld: HTMLTextAreaElement) => {
@@ -519,7 +556,7 @@ test("Textknöpfe: im gescrollten Artikel-Dialog schneidet der Rand die Leiste n
 test("Standard-Textbaustein: je für Rechnungen und Angebote vorbelegt und änderbar, für Mahnungen je Stufe, archiviert kein Standard mehr (#1494, #1678)", async () => {
   const standardBaustein = async (name: string, text: string, standardFuer: string) => {
     await go("/textbausteine");
-    await page.getByRole("button", { name: "Neuer Textbaustein" }).click();
+    await page.locator(".page-head").getByRole("button", { name: "Neuer Textbaustein" }).click();
     const formular = page.getByRole("form", { name: "Neuer Textbaustein" });
     await formular.getByLabel("Bezeichnung").fill(name);
     await formular.getByLabel("Art").selectOption("kopf");
@@ -557,9 +594,9 @@ test("Absenderzeile: in der Vorschau von Rechnung und Angebot ganz zu sehen, lan
   const firmendaten = async (name: string, strasse: string, plz: string, ort: string) => {
     await go("/einstellungen");
     await firma.getByLabel("Name", { exact: true }).fill(name);
-    await firma.getByLabel("Straße und Hausnummer").fill(strasse);
-    await firma.getByLabel("PLZ").fill(plz);
-    await firma.getByLabel("Ort").fill(ort);
+    await firma.getByRole("region", { name: "Anschrift", exact: true }).getByLabel("Straße und Hausnummer").fill(strasse);
+    await firma.getByRole("region", { name: "Anschrift", exact: true }).getByLabel("PLZ").fill(plz);
+    await firma.getByRole("region", { name: "Anschrift", exact: true }).getByLabel("Ort").fill(ort);
     await firma.getByRole("button", { name: "Speichern" }).click();
     await expect(page.getByText("Firmendaten gespeichert.")).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -583,7 +620,7 @@ test("Absenderzeile: in der Vorschau von Rechnung und Angebot ganz zu sehen, lan
 
 test("Bruttopreise: Artikel mit Endpreis, Umrechnung beim Einfügen, Vorschau mit „darin enthalten“", async () => {
   await go("/artikel");
-  await page.getByRole("button", { name: "Neuer Artikel" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Artikel" }).click();
   const form = page.getByRole("form", { name: "Neuer Artikel" });
   await form.getByLabel("Bezeichnung").fill("Fotoabzug 13 × 18 cm");
   await form.getByLabel("Einheit").selectOption("Stk.");

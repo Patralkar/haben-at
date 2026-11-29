@@ -49,6 +49,7 @@ export interface FiguresInput {
   kz86: Cents;
   kz21?: Cents;
   kz45?: Cents;
+  kz60?: Cents;
   kz48?: Cents;
   kz66: Cents;
   kz46?: Cents;
@@ -75,6 +76,7 @@ function stored(ustva: ReturnType<typeof computeUstva>) {
     kz86: ustva.kz86,
     kz21: ustva.kz21,
     kz45: ustva.kz45,
+    kz60: ustva.kz60,
     kz48: ustva.kz48,
     kz66: ustva.kz66,
     kz46: ustva.kz46,
@@ -104,7 +106,7 @@ export async function computedValues(period: VatPeriod, q: Db | Tx = db) {
 
 /**
  * Wie computedValues, dazu Kz 48 ohne die Umsätze als Kleinunternehmer, wie Haben sie vor #1268 gemeldet hat: Damit
- * erkennt der Abgleich gesendeter Voranmeldungen eine ältere Anmeldung als unverändert.
+ * erkennt der Abgleich gesendeter Voranmeldungen eine ältere Anmeldung (ohne `smallBusinessRule`) als unverändert.
  */
 export async function berechnet(period: VatPeriod, q: Db | Tx = db) {
   const [figures, kz39] = await Promise.all([computeVatFigures(period, q), kz39For(period, q)]);
@@ -121,6 +123,8 @@ export async function saveDraft(actor: string, period: VatPeriod, input: DraftIn
     source: draftInput.mode,
     overrideReason: draftInput.mode === "manuell" ? draftInput.reason?.trim() || null : null,
     computed,
+    // Nach welcher Zuordnung die berechneten Werte entstanden sind (#1811)
+    smallBusinessRule: "leistung" as const,
   };
   return withActor(actor, async (tx) => {
     const [draft] = await tx
@@ -188,6 +192,7 @@ export async function createCorrection(actor: string, period: VatPeriod): Promis
         kz86: latest.kz86,
         kz21: latest.kz21,
         kz45: latest.kz45,
+        kz60: latest.kz60,
         kz48: latest.kz48,
         kz66: latest.kz66,
         kz46: latest.kz46,
@@ -207,6 +212,8 @@ export async function createCorrection(actor: string, period: VatPeriod): Promis
         source: uebernommen ? "manuell" : latest.source,
         overrideReason: uebernommen ? uebernommenBegruendung(period.year) : latest.overrideReason,
         computed: uebernommen ? await computedValues(period, tx) : latest.computed,
+        // Gehört zu den berechneten Werten: übernommen mit ihnen, neu mit neu berechneten (#1811)
+        smallBusinessRule: uebernommen ? "leistung" : latest.smallBusinessRule,
         berichtigt: true,
         correctsId: latest.id,
       })

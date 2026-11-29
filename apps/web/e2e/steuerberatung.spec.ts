@@ -95,12 +95,19 @@ test("Einladung, lesen ja, ändern nein, sperren", async ({ page: owner, browser
   }
   // Zahlungen ohne Beleg führen auch für die Steuerberatung aus der BWA ins Kontenblatt (#1635)
   await stb.goto(`/auswertungen/bwa?jahr=${YEAR}&zeitraum=jahr&vergleich=keiner&zeile=ustZahlung`);
+  // Den Hinweis auf den offenen Zahlungseingang sieht sie ohne Link: Die Bank sieht sie nicht
+  const offen = stb.getByRole("status").filter({ hasText: "Zahlungseingang im Zeitraum noch nicht zugeordnet" });
+  await expect(offen).toBeVisible();
+  await expect(offen.getByRole("link")).toHaveCount(0);
   await stb
     .getByRole("region", { name: `Umsatzsteuer-Zahlungen · ${YEAR}` })
     .getByRole("link", { name: /^Bank · Konto \d{4}$/ })
     .click();
   await expect(stb).toHaveURL(/\/konten\/\d{4}\?.*#buchung-[0-9a-f-]{36}$/);
   await expect(stb.locator("tr[aria-current]")).toHaveCount(1);
+  // Die Herkunft „Bank“ dieser Zahlung ist für die Steuerberatung nur Text: Die Bank sieht sie nicht (#1855)
+  await expect(stb.locator('tr[aria-current] td[data-label="Herkunft"]')).toHaveText("Bank");
+  await expect(stb.locator("tr[aria-current]").getByRole("link", { name: "Bank", exact: true })).toHaveCount(0);
   const beleg = await firstLink(stb, "/belege", /^\/belege\/[0-9a-f-]{36}$/);
   expect(beleg, "app.spec.ts hat einen Beleg gebucht").not.toBeNull();
   await stb.goto(beleg!);
@@ -108,7 +115,8 @@ test("Einladung, lesen ja, ändern nein, sperren", async ({ page: owner, browser
   await expect(stb.getByRole("button", { name: /buchen|Speichern|Löschen|Stornieren/ })).toHaveCount(0);
   const rechnung = await firstLink(stb, "/rechnungen", /^\/rechnungen\/[0-9a-f-]{36}$/);
   await stb.goto(rechnung!);
-  await expect(stb.getByRole("link", { name: "PDF herunterladen" })).toBeVisible();
+  // Herunterladen steht im Seitenkopf, die PDF-Vorschau bietet nur „PDF öffnen“ (#2113)
+  await expect(stb.locator(".page-head").getByRole("link", { name: "PDF herunterladen" })).toBeVisible();
   await expect(stb.getByRole("button", { name: /Stornieren|senden/ })).toHaveCount(0);
   await expect(stb.getByRole("link", { name: "Neue Rechnung" })).toHaveCount(0);
   expect((await stb.request.get(`/api/export/${YEAR}`)).status()).toBe(200);

@@ -97,9 +97,9 @@ export async function einrichten(page: Page, kleinunternehmer = false): Promise<
   const firma = page.getByRole("form", { name: "Firmendaten" });
   await firma.getByLabel("Name", { exact: true }).fill("Mustermann IT · Max Mustermann");
   await firma.getByLabel("E-Mail", { exact: true }).fill("rechnung@mustermann.example");
-  await firma.getByLabel("Straße und Hausnummer").fill("Musterstraße 12");
-  await firma.getByLabel("PLZ").fill("93047");
-  await firma.getByLabel("Ort").fill("Regensburg");
+  await firma.getByRole("region", { name: "Anschrift", exact: true }).getByLabel("Straße und Hausnummer").fill("Musterstraße 12");
+  await firma.getByRole("region", { name: "Anschrift", exact: true }).getByLabel("PLZ").fill("93047");
+  await firma.getByRole("region", { name: "Anschrift", exact: true }).getByLabel("Ort").fill("Regensburg");
   await firma.getByLabel("Bundesland").selectOption("BY");
   await firma.getByLabel(/^Steuernummer/).fill("198/113/10010");
   await firma.getByLabel("IBAN").fill("DE89370400440532013000");
@@ -134,6 +134,13 @@ export async function kundeWaehlen(page: Page, kunde?: string): Promise<void> {
   await feld.fill(kunde.split(" · ")[0]!);
   await trefferliste(page).getByRole("option").first().click();
   await expect(feld).toHaveValue(kunde);
+}
+
+/** Land der Anschrift wählen (#914): den Code tippen, der genau passende Treffer steht vorn */
+export async function landWaehlen(page: Page, code: string): Promise<void> {
+  await page.getByRole("combobox", { name: "Land", exact: true }).fill(code);
+  await trefferliste(page).getByRole("option").first().click();
+  await expect(page.locator('input[name="land"]')).toHaveValue(code);
 }
 
 /** Dialog für einen neuen Kunden über den letzten Eintrag der Trefferliste öffnen */
@@ -225,7 +232,21 @@ export async function rechnungFestschreiben(page: Page, rechnung: Rechnung): Pro
   await expect(page.getByText(`${rechnung.gross} €`).first()).toBeVisible();
 }
 
-/** Die Rückfrage im ConfirmDialog mit dem Knopf der Aktion bestätigen */
+/** Bankseite: ein Punkt im Menü „Konto verbinden“ (#1951), etwa „Konto ohne Abruf anlegen“ oder „Bank hinzufügen“ */
+export async function kontoVerbinden(page: Page, punkt: string): Promise<void> {
+  await page.getByRole("button", { name: "Konto verbinden" }).click();
+  await page.getByRole("menu", { name: "Konto verbinden" }).getByRole("menuitem", { name: punkt }).click();
+}
+
+/** Bankseite: „Bank hinzufügen“ und im Dialog „Wie verbinden?“ einen Weg, etwa „FinTS (PIN/TAN)“ */
+export async function bankVerbinden(page: Page, weg: string): Promise<void> {
+  await kontoVerbinden(page, "Bank hinzufügen");
+  const dialog = page.getByRole("dialog", { name: "Wie verbinden?" });
+  await dialog.getByRole("radio", { name: weg }).check();
+  await dialog.getByRole("button", { name: "Weiter" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 export async function bestaetigen(page: Page, aktion: string): Promise<void> {
   await page.getByRole("dialog").getByRole("button", { name: aktion, exact: true }).click();
 }
@@ -291,4 +312,39 @@ export async function kontrasteInThemes(page: Page, paths: string[]): Promise<vo
     localStorage.removeItem("haben-theme");
     localStorage.removeItem("haben-modus");
   });
+}
+
+/**
+ * Einrichtung eines Zahlungsdienstleisters bis zum Schritt „Konto“ (#2008): „Zahlungsdienstleister hinzufügen“, Anbieter
+ * wählen und, wo es mehrere Wege gibt, „Mit Exportdatei“. Gibt das Formular des Schritts zurück.
+ */
+export async function zahlungsdienstleisterKontoSchritt(page: Page, anbieter: string): Promise<Locator> {
+  await kontoVerbinden(page, "Zahlungsdienstleister hinzufügen");
+  const dialog = page.getByRole("dialog", { name: "Zahlungsdienstleister hinzufügen" });
+  await dialog.getByLabel(anbieter, { exact: true }).check();
+  await dialog.getByRole("button", { name: "Weiter" }).click();
+  const weg = page.getByRole("form", { name: "Weg" });
+  const konto = page.getByRole("form", { name: "Konto" });
+  await expect(weg.or(konto)).toBeVisible();
+  if (await weg.isVisible()) {
+    await weg.getByLabel("Mit Exportdatei").check();
+    await weg.getByRole("button", { name: "Weiter" }).click();
+  }
+  await expect(konto).toBeVisible();
+  return konto;
+}
+
+/**
+ * Konto eines Zahlungsdienstleisters ohne Datei anlegen (#2008), mit Marktplatz bei Amazon; endet auf der Bankseite mit
+ * dem neuen Konto
+ */
+export async function zahlungsdienstleisterKonto(page: Page, p: { anbieter: string; name: string; marktplatz?: string }): Promise<void> {
+  const konto = await zahlungsdienstleisterKontoSchritt(page, p.anbieter);
+  if (p.marktplatz) await konto.getByLabel("Marktplatz").selectOption(p.marktplatz);
+  await konto.getByLabel("Name", { exact: true }).fill(p.name);
+  await konto.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Nur Konto anlegen, Datei später" }).click();
+  await expect(page.getByText(`Konto „${p.name}“ angelegt.`)).toBeVisible();
+  await page.getByRole("link", { name: "Zum Konto" }).click();
+  await page.waitForURL(/\/bank\?konto=/);
 }

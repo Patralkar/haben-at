@@ -21,7 +21,7 @@ Unter **Wer schuldet die Umsatzsteuer?** wählst du bei einer Rechnung ohne deut
 
 Ohne Wahl bleibt es bei **Der Lieferant (normaler Beleg)**, mit oder ohne deutsche Umsatzsteuer auf der Rechnung, auch bei der Rechnung eines Kleinunternehmers oder bei 0 %. Die Kennzahlen der Voranmeldung stehen eingeklappt unter **Details zur Voranmeldung**.
 
-Nordirland zählt nur bei Lieferungen und Erwerben von Waren zum Gemeinschaftsgebiet ([§ 30 Abs. 1 UStG](https://www.gesetze-im-internet.de/ustg_1980/__30.html)); für eine sonstige Leistung eines Unternehmers von dort passt **Ich (§ 13b, Drittland-Leistung)**.
+Das Vereinigte Königreich ist seit 2021 Drittland ([§ 1 Abs. 2a UStG](https://www.gesetze-im-internet.de/ustg_1980/__1.html), UStAE 1.10 Abs. 2 Satz 2); Nordirland zählt nur bei Lieferungen und Erwerben von Waren zum Gemeinschaftsgebiet ([§ 30 Abs. 1 UStG](https://www.gesetze-im-internet.de/ustg_1980/__30.html)). Für eine sonstige Leistung eines Unternehmers von dort passt **Ich (§ 13b, Drittland-Leistung)**.
 
 Du trägst nur das Netto aus der Rechnung ein und wählst den zutreffenden deutschen Steuersatz (19 % oder 7 %). **Steuer § 13b (automatisch)** zeigt die daraus berechnete Steuer schreibgeschützt an. Änderungen am Netto oder am Satz aktualisieren sie automatisch, auch nach dem erneuten Öffnen eines gespeicherten Entwurfs. Beim Speichern rechnet Haben die Steuer selbst noch einmal aus Netto und Satz, auch bei der Erwerbsteuer; ein älterer Entwurf mit abweichender Steuer lässt sich erst buchen, wenn du ihn geöffnet und gespeichert hast. Bezahlt wird der Nettobetrag, der Bankabgleich erwartet also netto. Hat der Lieferant eine USt-IdNr. aus einem anderen EU-Land und steht keine Steuer auf dem Beleg, weist Haben darauf hin. Erkennt die [KI-Auslesung](belege.md#ki-auslesung) einen Reverse-Charge-Hinweis auf dem Beleg, schlägt sie § 13b (EU oder Drittland) oder den innergemeinschaftlichen Erwerb vor und setzt statt der ausgewiesenen 0 % den Satz 19 %; ist am Beleg schon etwas gewählt, bleibt es. Gebucht wird erst, wenn du bestätigst. Keinen Vorschlag gibt es, wenn der Beleg Umsatzsteuer ausweist, der Rechnungssteller eine deutsche USt-IdNr. hat oder es deine eigene Ausgangsrechnung ist.
 
@@ -61,7 +61,8 @@ Der innergemeinschaftliche Erwerb und § 13b für eine EU-Leistung setzen voraus
 
 - Ist die Nummer laut BZSt nicht gültig oder der Dienst nicht erreichbar, steht ein Hinweis in der Rückfrage; buchen kannst du trotzdem. Bei § 13b sagt er auch, wenn sich die Nummer gar nicht bestätigen lässt, etwa bei falschem Aufbau oder einer deutschen Nummer; beim Erwerb sperrt das schon „Vor dem Buchen“.
 - Ist der Lieferant nur als Name eingetragen, gibt es keinen Kontakt für den Nachweis: Haben fragt nicht und sagt das. Wähl oder leg dafür unter **Lieferant** einen Kontakt an.
-- Bei § 13b aus dem Drittland, bei normalen Belegen und mit `HABEN_EVATR=off` fragt Haben nicht. Bei § 13b EU mit einer nordirischen Nummer (`XI`) fragt es ebenfalls nicht und weist stattdessen auf **Ich (§ 13b, Drittland-Leistung)** hin, auch mit `HABEN_EVATR=off`.
+- Bei § 13b aus dem Drittland, bei normalen Belegen und mit `HABEN_EVATR=off` fragt Haben nicht.
+- Bei § 13b EU mit einer nordirischen (`XI`) oder britischen Nummer (`GB`), ohne Nummer oder mit einer, die keine EU-Nummer ist, auch bei einem Kontakt mit Land `GB`, fragt es ebenfalls nicht und weist stattdessen auf **Ich (§ 13b, Drittland-Leistung)** hin, auch mit `HABEN_EVATR=off`. Eine EU-Nummer an einem britischen Kontakt, etwa einer Betriebsstätte in der EU ([§ 13b Abs. 7 UStG](https://www.gesetze-im-internet.de/ustg_1980/__13b.html)), prüft Haben wie jede andere.
 
 ## Einfuhrumsatzsteuer
 
@@ -83,9 +84,11 @@ Rechnungen in US-Dollar, Pfund oder einer anderen Währung (Software-Abos, Hosti
 
 1. Unter **Weitere Angaben** bei **Währung** den Code eintragen, z. B. `USD`; der Bereich klappt bei einer Fremdwährung von selbst auf. Bei E-Rechnungen und der KI-Auslesung steht er schon da.
 2. Die Beträge so eintragen, wie sie auf dem Beleg stehen, also in der Fremdwährung.
-3. **Kurs: 1 EUR = …** leer lassen. Für die Umsatzsteuer gilt der Umsatzsteuer-Umrechnungskurs, den das Bundesministerium der Finanzen (BMF) für jeden Monat veröffentlicht (§ 16 Abs. 6 UStG). Haben nimmt den Kurs für den Monat des Belegdatums aus den [abgerufenen Kursen](einrichtung.md#fremdwährung) und zeigt ihn mit Herkunft an, z. B. „1 EUR = 1,0812 USD (USt-Umrechnungskurs 09/2026)“.
+3. **Kurs: 1 EUR = …** leer lassen. Für die Umsatzsteuer gilt der Umsatzsteuer-Umrechnungskurs, den das Bundesministerium der Finanzen (BMF) für jeden Monat veröffentlicht (§ 16 Abs. 6 UStG). Haben nimmt den Kurs für den Monat, in dem die Leistung ausgeführt wurde (das Datum bei **Leistung bis**, sonst bei **Leistung von**), aus den [abgerufenen Kursen](einrichtung.md#fremdwährung) und zeigt ihn mit Herkunft an, z. B. „1 EUR = 1,0812 USD (USt-Umrechnungskurs 09/2026)“.
 
-Einen eigenen Kurs trägst du ein, wenn das Finanzamt dir den Tageskurs gestattet hat (Einstellung **Tageskurs** in den Firmendaten, dann mit **Kursdatum**) oder wenn du einen Kurs aus der Bankabrechnung nehmen willst. Ein eigener Kurs bleibt; ein übernommener USt-Kurs wechselt mit, wenn du das Belegdatum in einen anderen Monat änderst. Jede Änderung steht im Audit-Log des Belegs.
+Ohne Leistungszeitraum, bei einer Leistung nach dem Belegdatum und beim innergemeinschaftlichen Erwerb gilt der Monat des Belegdatums. Beispiel: Beratung aus dem Drittland vom 07. bis 19.10., Rechnung vom 05.11.: Kurs für 10/2026; die Steuer nach § 13b steht trotzdem in der Voranmeldung für November, weil sie mit der Rechnung entsteht ([§ 13b Abs. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__13b.html)).
+
+Einen eigenen Kurs trägst du ein, wenn das Finanzamt dir den Tageskurs gestattet hat (Einstellung **Tageskurs** in den Firmendaten, dann mit **Kursdatum**; ohne Kursdatum nimmt Haben dasselbe Datum wie für den USt-Kurs) oder wenn du einen Kurs aus der Bankabrechnung nehmen willst. Ein eigener Kurs bleibt; ein übernommener USt-Kurs wechselt mit, wenn sich der Monat des Kurses ändert (Belegdatum, Leistungszeitraum oder innergemeinschaftlicher Erwerb). Jede Änderung steht im Audit-Log des Belegs.
 
 Haben rechnet jede Zeile durch den Kurs in Euro um und rundet kaufmännisch auf den Cent. Unter dem Gesamtbetrag stehen der Betrag in Euro und die Euro-Beträge je Steuersatz. Gebucht, in die Voranmeldung übernommen und im Bankabgleich zugeordnet wird nur der Euro-Betrag. Währung, Kurs und Originalbeträge bleiben am Beleg gespeichert und stehen im Jahresexport in `belege.csv`.
 
@@ -93,6 +96,6 @@ Bei § 13b steht keine Steuer auf der Rechnung. Haben rechnet dann das Netto in 
 
 Beispiel: 100,00 USD netto zu 19 % bei 1 EUR = 1,0812 USD ergibt 92,49 € netto und 17,57 € Vorsteuer (19,00 USD / 1,0812).
 
-Das BMF veröffentlicht die Kurse eines Monats am ersten Arbeitstag des Folgemonats. Bis dahin lässt sich der Beleg speichern, aber nicht buchen („Kurs für 10/2026 noch nicht veröffentlicht“). Sobald Haben die Kurse abgerufen hat, rechnet es wartende Belege von selbst um; du kannst auch einen Kurs von Hand eintragen. Einen gebuchten Beleg ändert ein später abgerufener oder geänderter Kurs nicht.
+Das BMF veröffentlicht die Kurse eines Monats am ersten Arbeitstag des Folgemonats. Bis dahin lässt sich der Beleg speichern, aber nicht buchen („Kurs für 10/2026 noch nicht veröffentlicht“). Sobald der Kurs in den gespeicherten Kursen steht, rechnet Haben wartende Belege von selbst um: gleich, wenn du ihn unter **Einstellungen → Fremdwährung** abrufst oder einträgst, sonst mit dem stündlichen Hintergrundlauf; du kannst auch einen Kurs von Hand eintragen. Einen gebuchten Beleg ändert ein später abgerufener oder geänderter Kurs nicht.
 
 Belastet die Bank einen anderen Euro-Betrag als den umgerechneten, gleichst du die Differenz im Bankabgleich als [Kursdifferenz](bank.md#kursdifferenz-bei-fremdwährung) aus.

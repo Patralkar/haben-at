@@ -2290,6 +2290,223 @@
       "when": 1795547499310,
       "tag": "0326_bank_wiederzuordnung",
       "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1795642566276,
+      "tag": "0327_kleinunternehmer_zuordnung",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1795692060163,
+      "tag": "0328_angebotsreferenz",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "7",
+      "when": 1795695952125,
+      "tag": "0329_curly_alex_wilder",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1795695970088,
+      "tag": "0330_sonder_afa_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "7",
+      "when": 1795700791787,
+      "tag": "0331_psp_verbindungen",
+      "breakpoints": true
+    },
+    {
+      "idx": 332,
+      "version": "7",
+      "when": 1795700801910,
+      "tag": "0332_psp_verbindungen_umzug",
+      "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1795700807464,
+      "tag": "0333_psp_verbindungen_alte_tabellen",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "7",
+      "when": 1795730920584,
+      "tag": "0334_ki_warteschlange",
+      "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1795771874553,
+      "tag": "0335_bankverbindungen",
+      "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1795771882747,
+      "tag": "0336_bankverbindungen_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1795773643421,
+      "tag": "0337_dauerbeleg_kleinbetrag",
+      "breakpoints": true
+    },
+    {
+      "idx": 338,
+      "version": "7",
+      "when": 1795803242773,
+      "tag": "0338_aufteilung_beschreibung",
+      "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1795825865984,
+      "tag": "0339_abgleich_audit_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1795851655456,
+      "tag": "0340_betraege_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1795852792978,
+      "tag": "0341_entnahme_anlage",
+      "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1795852802079,
+      "tag": "0342_entnahme_anlage_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1795853852378,
+      "tag": "0343_kontakt_adresszusatz",
+      "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1795854528637,
+      "tag": "0344_kz60_bauleistungen",
+      "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1795856490425,
+      "tag": "0345_postfach_ausgang",
+      "breakpoints": true
+    },
+    {
+      "idx": 346,
+      "version": "7",
+      "when": 1795856500277,
+      "tag": "0346_postfach_ausgang_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 347,
+      "version": "7",
+      "when": 1795857989861,
+      "tag": "0347_zeitpunkte_selbst_setzen",
+      "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "7",
+      "when": 1795871745176,
+      "tag": "0348_mail_reply_to",
+      "breakpoints": true
+    },
+    {
+      "idx": 349,
+      "version": "7",
+      "when": 1795872642089,
+      "tag": "0349_festschreiben_quelle",
+      "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "7",
+      "when": 1795876747788,
+      "tag": "0350_mindestbestand",
+      "breakpoints": true
+    },
+    {
+      "idx": 351,
+      "version": "7",
+      "when": 1795884171068,
+      "tag": "0351_belege_positionen_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 352,
+      "version": "7",
+      "when": 1795884182863,
+      "tag": "0352_belege_positionen",
+      "breakpoints": true
+    },
+    {
+      "idx": 353,
+      "version": "7",
+      "when": 1795889202380,
+      "tag": "0353_siegel_angebote_anlagen",
+      "breakpoints": true
+    },
+    {
+      "idx": 354,
+      "version": "7",
+      "when": 1795947158659,
+      "tag": "0354_firma_postanschrift",
+      "breakpoints": true
+    },
+    {
+      "idx": 355,
+      "version": "7",
+      "when": 1795955148017,
+      "tag": "0355_audit_hash_stichtag",
+      "breakpoints": true
+    },
+    {
+      "idx": 356,
+      "version": "7",
+      "when": 1795955196222,
+      "tag": "0356_hash_weggelassene_spalten",
+      "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "7",
+      "when": 1795958482246,
+      "tag": "0357_satz_unter_summe",
+      "breakpoints": true
     }
   ]
 }

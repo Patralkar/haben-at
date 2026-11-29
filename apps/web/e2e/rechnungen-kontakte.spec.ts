@@ -97,7 +97,7 @@ test("Grundstücksleistung: fester Aufbewahrungshinweis, Entwurf speichern und e
 
 test("§ 35a EStG: Artikel mit Arbeitskosten setzt den Haken, die Vorschau nennt den Anteil, Ausschalten nimmt das Kennzeichen (#712)", async () => {
   await go("/artikel");
-  await page.getByRole("button", { name: "Neuer Artikel" }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Neuer Artikel" }).click();
   const form = page.getByRole("form", { name: "Neuer Artikel" });
   await form.getByLabel("Bezeichnung").fill("Montage Rauchwarnmelder");
   await form.getByLabel("Preis (€)").fill("8,00");
@@ -358,9 +358,16 @@ test("Unsere Lieferantennummer beim Kunden steht im Kopf der Rechnung (#711)", a
   await go("/kontakte/neu");
   await page.getByLabel("Name oder Firma").fill("Wohnbau Nord eG");
   await page.getByLabel("Ort").fill("Lübeck");
+  // Die Nummer steht in „Weitere Angaben“ (#1253): zugeklappt geht sie mit dem Speichern und steht in der Überschrift
+  const bereich = page.locator("details.weitere-angaben");
+  await weitereAngabenOeffnen(page);
   await page.getByLabel("Unsere Lieferantennummer bei diesem Kunden").fill("70815");
+  await bereich.locator("summary").click();
+  await expect(bereich).toHaveJSProperty("open", false);
   await page.getByRole("button", { name: "Kontakt anlegen" }).click();
   await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  await expect(bereich.locator("summary")).toContainText("Unsere Lieferantennummer 70815");
+  await weitereAngabenOeffnen(page);
   await expect(page.getByLabel("Unsere Lieferantennummer bei diesem Kunden")).toHaveValue("70815");
   // Die eigene Lieferantennummer (Gegenrichtung) bleibt leer
   await expect(page.getByLabel("Lieferantennummer", { exact: true })).toHaveValue("");
@@ -418,6 +425,42 @@ test("Kontakt bearbeiten: Speichern schlägt fehl, der Fokus steht danach wieder
   // Der Kontakt aus dem Test davor
   await fokusNachFehlschlag(page, page.getByLabel("Ort"));
   // Archivieren: Die folgenden Tests rechnen nicht mit diesem Kunden
+  await page.getByRole("button", { name: "Archivieren" }).click();
+  await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+});
+
+test("Kontakt: Land aus der Liste, Adresszusatz und PLZ je Land (#914)", async () => {
+  await go("/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Grachtenwerk BV");
+  await page.getByLabel("Adresszusatz").fill("Afdeling Inkoop");
+  await page.getByLabel("Straße und Hausnummer").fill("Keizersgracht 123");
+  const plz = page.getByLabel("PLZ", { exact: true });
+  await plz.fill("1015 CJ");
+  await page.getByLabel("Ort", { exact: true }).fill("Amsterdam");
+
+  // In Deutschland, der Vorgabe, hat die PLZ fünf Ziffern: Der Fehler steht am Feld, der Fokus geht hinein
+  await expect(plz).toHaveAttribute("inputmode", "numeric");
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(plz).toBeFocused();
+  await expect(plz).toHaveAccessibleDescription("Eine deutsche PLZ hat fünf Ziffern, etwa 93047.");
+
+  // Nach Name gesucht; mit den Niederlanden ist die PLZ frei und der Fehler verschwindet
+  const land = page.getByRole("combobox", { name: "Land", exact: true });
+  await land.fill("Nieder");
+  await trefferliste(page)
+    .getByRole("option", { name: /^Niederlande/ })
+    .click();
+  await expect(land).toHaveValue("Niederlande");
+  await expect(plz).toHaveAttribute("inputmode", "text");
+  await expect(plz).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+
+  // Gespeichert ist der Code; nach dem Neuladen steht wieder der Name im Feld
+  await go(new URL(page.url()).pathname);
+  await expect(page.getByRole("combobox", { name: "Land", exact: true })).toHaveValue("Niederlande");
+  await expect(page.locator('input[name="land"]')).toHaveValue("NL");
+  await expect(page.getByLabel("Adresszusatz")).toHaveValue("Afdeling Inkoop");
   await page.getByRole("button", { name: "Archivieren" }).click();
   await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
 });
@@ -915,6 +958,50 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   await expect(calls.getByText("POST /belege").first()).toBeVisible();
 });
 
+test("REST-API: Recht zum Festschreiben nur mit Quelle (#1918)", async () => {
+  await go("/einstellungen?bereich=ki");
+  const zugang = page.getByLabel("Zugang für KI-Assistenten und API einschalten");
+  if (!(await zugang.isChecked())) await zugang.click();
+  await expect(zugang).toBeChecked();
+  const form = page.getByRole("form", { name: "Neues Token" });
+  const rechte = form.getByRole("group", { name: "Rechte" });
+
+  // Ein Dienst legt zuerst einen Entwurf mit externer Referenz an; erst dann gibt es eine Quelle zur Wahl
+  await form.getByLabel("Name").fill("Shop-Entwürfe");
+  await rechte.getByRole("checkbox", { name: /haben:lesen/ }).uncheck();
+  await rechte.getByRole("checkbox", { name: /kontakte:lesen/ }).check();
+  await rechte.getByRole("checkbox", { name: /rechnungen:entwuerfe/ }).check();
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  const auth = { Authorization: `Bearer ${await page.getByLabel(/Token für „Shop-Entwürfe“/).inputValue()}` };
+  const kontakte = (await (await page.request.get("/api/v1/kontakte?q=Nordwerk", { headers: auth })).json()) as { data: { id: string }[] };
+  const entwurf = await page.request.post("/api/v1/rechnungen", {
+    headers: auth,
+    data: {
+      contactId: kontakte.data[0]!.id,
+      externalSource: "e2eshop",
+      externalId: "1918-1",
+      lines: [{ description: "Becher", quantity: 1000, unit: "Stk.", unitPrice: 1990, taxRate: 1900 }],
+    },
+  });
+  expect(entwurf.status()).toBe(201);
+  const invoice = (await entwurf.json()) as { id: string };
+
+  await go("/einstellungen?bereich=ki");
+  await form.getByLabel("Name").fill("Shop-Festschreiben");
+  await rechte.getByRole("checkbox", { name: /haben:lesen/ }).uncheck();
+  await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).check();
+  await form.getByLabel("Quelle zum Festschreiben").selectOption("e2eshop");
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  const festschreiben = { Authorization: `Bearer ${await page.getByLabel(/Token für „Shop-Festschreiben“/).inputValue()}` };
+  await expect(page.getByText(/Festschreiben nur für die Quelle e2eshop/)).toBeVisible();
+
+  // Ohne „Bereits bezahlt“ bleibt der Entwurf stehen; so ändert der Test keine Nummern und keine Buchungen
+  const abgelehnt = await page.request.post(`/api/v1/rechnungen/${invoice.id}/festschreiben`, { headers: festschreiben, data: {} });
+  expect(abgelehnt.status()).toBe(422);
+  expect(((await abgelehnt.json()) as { error: { message: string } }).error.message).toMatch(/Bereits bezahlt/);
+  expect((await page.request.delete(`/api/v1/rechnungen/${invoice.id}`, { headers: auth })).status()).toBe(204);
+});
+
 test("Connector per OAuth (#96): registrieren, im Browser zustimmen, lesen und in den Einstellungen widerrufen", async () => {
   // Ausgeschaltet gibt es den OAuth-Weg nicht: jeder Endpunkt und die Zustimmungsseite antworten 404
   await go("/einstellungen?bereich=ki");
@@ -1125,7 +1212,7 @@ test("Anlage: Wechsel ohne Neuladen zwischen den baugleichen Anlagen aus dem Imp
   await expect(notiz).toHaveValue("RAD-2");
 
   // Gespeichert, dann zurück: Die Meldung gehört zur anderen Anlage
-  await angaben.getByRole("button", { name: "Speichern" }).click();
+  await angaben.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(gespeichert).toBeVisible();
   await ueberSchnellsuche(page, "RAD-1", /Lastenrad/);
   await expect(notiz).toHaveValue("RAD-1");
@@ -1223,6 +1310,51 @@ test("CSV-Import: Bei mehr als 200 Zeilen bleibt jeder Vorschlag aus DATEV-Stamm
   } finally {
     await sql.end();
   }
+});
+
+test("CSV-Import: Bei gleichem Namen wählt die Vorschau zuordnen, neu anlegen oder überspringen (#472)", async ({ browser }) => {
+  // Rheinpixel GmbH (Einrichtung) und Weinhaus Ahr GmbH (CSV-Import) stehen ohne Kreditor in Haben; der GP-Stamm nennt sie mit Kreditor
+  const spalten = readFileSync(new URL("../../../packages/import/test-fixtures/sevdesk/buchhaltung-2.0/extf-gp-stamm.csv", import.meta.url), "utf-8")
+    .split(/\r?\n/)[1]!
+    .split(";");
+  const zeile = (werte: Record<string, string>) => spalten.map((name) => werte[name] ?? "").join(";");
+  const gpStamm = [
+    `"EXTF";700;16;"Debitoren/Kreditoren";5;;;;;;1;1;${YEAR}0101;4;;;;;;;;;;;;;;;;;`,
+    spalten.join(";"),
+    zeile({ Konto: "70911", "Name (Adressatentyp Unternehmen)": "Rheinpixel GmbH" }),
+    zeile({ Konto: "70912", "Name (Adressatentyp Unternehmen)": "Weinhaus Ahr GmbH", Ort: "Ahrweiler" }),
+    zeile({ Konto: "70913", "Name (Adressatentyp Unternehmen)": "Nordwerk Software GmbH" }),
+  ].join("\r\n");
+  const datei = [{ name: `EXTF_GP_Stamm_${YEAR}.csv`, mimeType: "text/csv", buffer: Buffer.from(gpStamm) }];
+  await go("/csv-import?art=kontakte");
+  await page.getByLabel("CSV-Datei").setInputFiles(datei);
+  await page.getByRole("button", { name: "Vorschau" }).click();
+  const preview = page.getByRole("region", { name: "Vorschau" });
+  await expect(preview).toContainText("0 neu, 3 Vorschläge zum Bestätigen");
+  await expect(preview).toContainText("Kreditor 70911 an „Rheinpixel GmbH“ vergeben (gleicher Name)");
+  const wahl = (name: string) => preview.getByRole("group", { name: `Gleicher Name: ${name}` });
+  await expect(wahl("Rheinpixel GmbH").getByRole("radio", { name: "Überspringen" })).toBeChecked();
+  await expect(preview.getByRole("checkbox", { name: "Bestätigen" })).toHaveCount(0);
+  // Barrierefreiheit mit den Optionsfeldern in der Tabelle, in eigenem Kontext wie in den Tests davor
+  const context = await browser.newContext({ storageState: await page.context().storageState() });
+  const axePage = await context.newPage();
+  await axePage.goto(new URL("/csv-import?art=kontakte", page.url()).toString());
+  await axePage.getByLabel("CSV-Datei").setInputFiles(datei);
+  await axePage.getByRole("button", { name: "Vorschau" }).click();
+  await expect(axePage.getByRole("radio", { name: "Neu anlegen" }).first()).toBeVisible();
+  expect(await axeVerstoesse(axePage)).toEqual([]);
+  await context.close();
+  await wahl("Rheinpixel GmbH").getByRole("radio", { name: "Zuordnen" }).check();
+  await wahl("Weinhaus Ahr GmbH").getByRole("radio", { name: "Neu anlegen" }).check();
+  await preview.getByRole("button", { name: "2 Kontakte übernehmen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "übernommen" })).toHaveText(
+    "1 Kontakt übernommen, 1 Personenkonto zugeordnet, 1 nicht bestätigter Vorschlag übersprungen.",
+  );
+  // Danach stehen beide Nummern an einem Kontakt; Nordwerk bleibt ein Vorschlag
+  await page.getByRole("button", { name: "Vorschau" }).click();
+  await expect(preview).toContainText("0 neu, 1 Vorschlag zum Bestätigen, 2 Dubletten, 0 mit Fehlern");
+  await go("/kontakte");
+  await expect(page.getByRole("region", { name: "Kontaktliste" }).getByText("Weinhaus Ahr GmbH")).toHaveCount(2);
 });
 
 test("Seiten mit den Daten dieses Abschnitts ohne axe-Verstöße", async () => {

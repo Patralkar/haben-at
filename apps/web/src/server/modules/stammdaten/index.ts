@@ -39,11 +39,28 @@ export {
   type Einrichtung,
   sellerIssues,
   setArchiveSearch,
+  setMindestbestand,
   versteuerungForYear,
   type Company,
   type CompanyInput,
 } from "./company.ts";
+export { setContactIbanIfEmpty } from "./contact-iban.ts";
+export { extractionLimitsSchema, saveExtractionLimits, setExtractionPaused, type ExtractionLimitsInput } from "./ki-grenzen.ts";
 export { editorContext } from "./editor-context.ts";
+export {
+  bankverbindungAuswahl,
+  bankverbindungNachIban,
+  bankverbindungProblem,
+  bankverbindungSchema,
+  createBankverbindung,
+  kontaktBankverbindung,
+  listBankverbindungen,
+  deleteBankverbindung,
+  loadBankverbindung,
+  updateBankverbindung,
+  type Bankverbindung,
+  type BankverbindungInput,
+} from "./bankverbindungen.ts";
 export {
   contactRoleProblem,
   contactSchema,
@@ -52,17 +69,15 @@ export {
   getContact,
   listContactChoices,
   listContacts,
-  searchContacts,
   setContactArchived,
-  setContactIbanIfEmpty,
   updateContact,
   type Contact,
   type ContactChoice,
-  type ContactHit,
   type ContactInput,
   type ContactRole,
   type UstIdMatch,
 } from "./contacts.ts";
+export { searchContacts, type ContactHit } from "./contact-search.ts";
 export {
   deleteExchangeRate,
   ExchangeRateFetchError,
@@ -154,6 +169,7 @@ export {
   contactPersonOptions,
   contactPersonProblem,
   createContactPerson,
+  insertContactPerson,
   listContactPersons,
   setContactPersonActive,
   updateContactPerson,
@@ -163,6 +179,7 @@ export {
 export { saveTaxpayer, taxpayerSchema } from "./taxpayer.ts";
 export {
   createTextBlock,
+  deleteTextBlock,
   listTextBlocks,
   setTextBlockArchived,
   mahnstufeStandard,
@@ -174,6 +191,7 @@ export {
 } from "./text-blocks.ts";
 export {
   artikelUebernehmen,
+  bankverbindungenUebernehmen,
   einheitenUebernehmen,
   einrichtungUebernehmen,
   firmaErgaenzen,

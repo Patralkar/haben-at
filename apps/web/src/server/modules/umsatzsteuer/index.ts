@@ -7,7 +7,18 @@
  */
 export { searchUmsatzsteuer, type VatReturnHit, type ZmSubmissionHit } from "./search.ts";
 export { computeVatFigures, preflight, type PreflightIssue, type RevenueSource, type VatFigures } from "./vat-figures.ts";
-export { abgegebeneZeitraeume, frequencyOverview, loadFrequencies, periodProblem, saveFrequency, saveFrequencyIn, type FrequencyOverview } from "./zeitraum.ts";
+export {
+  abgegebeneZeitraeume,
+  aeltesterOffenerZeitraum,
+  ersterBuchungsmonat,
+  ersterBuchungszeitraum,
+  frequencyOverview,
+  loadFrequencies,
+  periodProblem,
+  saveFrequency,
+  saveFrequencyIn,
+  type FrequencyOverview,
+} from "./zeitraum.ts";
 export { computedValues, createCorrection, recentSentReturns, returnsForPeriod, saveDraft, submissionsFor, submitReturn } from "./vat.ts";
 export { meinElsterUpload, meinElsterUstvaWerte } from "./mein-elster.ts";
 export {
@@ -34,3 +45,4 @@ export { freigabeAmAusfuehrung, freigabeNachziehen, freigabeStornieren } from ".
 export { belegAusAlterVersion } from "./alte-version.ts";
 export { belegeWieHeute } from "./beleg-alte-version.ts";
 export { zahlungenWieHeute } from "./zahlung-alte-version.ts";
+export { documentsMitEntnahme } from "./entnahme-zeilen.ts";

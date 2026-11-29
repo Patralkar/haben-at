@@ -123,6 +123,7 @@ export type EuerLineKey =
   | "einnahmenKleinunternehmer"
   | "einnahmenSteuerpflichtig"
   | "einnahmenSteuerfrei"
+  | "anlagenabgang"
   | "privateKfz"
   | "sachentnahmen"
   | "ustEntnahmen"
@@ -137,6 +138,7 @@ export type EuerLineKey =
   | "schuldzinsenAnlage"
   | "schuldzinsen"
   | "afa"
+  | "sonderAfa"
   | "gwg"
   | "sammelposten"
   | "restbuchwert"
@@ -173,6 +175,7 @@ export const EUER_LABELS = {
   einnahmenKleinunternehmer: "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer",
   einnahmenSteuerpflichtig: "Umsatzsteuerpflichtige Betriebseinnahmen (netto)",
   einnahmenSteuerfrei: "Umsatzsteuerfreie und nicht steuerbare Betriebseinnahmen",
+  anlagenabgang: "Veräußerung oder Entnahme von Anlagevermögen",
   privateKfz: "Private Kfz-Nutzung",
   sachentnahmen: "Sonstige Sach-, Nutzungs- und Leistungsentnahmen",
   vereinnahmteUst: "Vereinnahmte Umsatzsteuer",
@@ -181,6 +184,7 @@ export const EUER_LABELS = {
   kursgewinne: "Erträge aus Kursdifferenzen",
   kursverluste: "Aufwendungen aus Kursdifferenzen",
   afa: "AfA auf bewegliche Wirtschaftsgüter",
+  sonderAfa: "Sonderabschreibungen nach § 7g EStG",
   gwg: "Sofortabschreibung geringwertiger Wirtschaftsgüter",
   sammelposten: "Auflösung Sammelposten",
   restbuchwert: "Restbuchwert ausgeschiedener Anlagegüter",
@@ -195,14 +199,17 @@ export const EUER_LABELS = {
 /** Abschreibungen eines Jahres aus dem Anlagenverzeichnis */
 export interface EuerDepreciation {
   afa: Cents;
+  sonderAfa?: Cents;
   gwg: Cents;
   sammelposten: Cents;
   restbuchwert: Cents;
 }
 
-/** Private Nutzung von Firmenwagen im Jahr: Entnahme und Umsatzsteuer darauf */
+/** Entnahmen aus dem Anlagenverzeichnis im Jahr: private Nutzung von Firmenwagen, entnommene Anlagen und Umsatzsteuer darauf */
 export interface EuerWithdrawals {
   privateKfz: Cents;
+  /** Entnahmewert entnommener Anlagen (Zeile 19, #1970) */
+  anlagenabgang: Cents;
   ustEntnahmen: Cents;
 }
 
@@ -230,10 +237,12 @@ export function euerErgebnis(
   });
   if (withdrawals) {
     add("privateKfz", withdrawals.privateKfz);
+    add("anlagenabgang", withdrawals.anlagenabgang);
     add("ustEntnahmen", withdrawals.ustEntnahmen);
   }
   const optional = (
     key:
+      | "anlagenabgang"
       | "privateKfz"
       | "sachentnahmen"
       | "ustEntnahmen"
@@ -248,6 +257,7 @@ export function euerErgebnis(
     ...(sums.has("einnahmenKleinunternehmer") ? [line("einnahmenKleinunternehmer", EUER_LABELS.einnahmenKleinunternehmer)] : []),
     line("einnahmenSteuerpflichtig", EUER_LABELS.einnahmenSteuerpflichtig),
     line("einnahmenSteuerfrei", EUER_LABELS.einnahmenSteuerfrei),
+    ...optional("anlagenabgang"),
     ...optional("privateKfz"),
     ...optional("sachentnahmen"),
     ...optional("kursgewinne"),
@@ -264,8 +274,8 @@ export function euerErgebnis(
         c === "hardware" ? "Als geringwertige Wirtschaftsgüter sofort abgezogen" : c === "bewirtung" ? "Abziehbarer Teil (70 %)" : undefined,
       ),
     );
-  if (depreciation) for (const key of ["afa", "gwg", "sammelposten", "restbuchwert"] as const) add(key, depreciation[key]);
-  const depreciationLines = (["afa", "gwg", "sammelposten", "restbuchwert"] as const)
+  if (depreciation) for (const key of ["afa", "sonderAfa", "gwg", "sammelposten", "restbuchwert"] as const) add(key, depreciation[key] ?? 0);
+  const depreciationLines = (["afa", "sonderAfa", "gwg", "sammelposten", "restbuchwert"] as const)
     .filter((key) => (sums.get(key) ?? 0) !== 0)
     .map((key) => line(key, EUER_LABELS[key]));
   const pauschalen = (Object.keys(PAUSCHALE_LABEL) as PauschaleArt[])

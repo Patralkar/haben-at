@@ -15,6 +15,9 @@ mit mehr oder weniger Funktionen gibt es nicht. Nicht eingerichtet sind die
 [KI-Auslesung von Belegen](einrichtung.md#ki-auslesung-von-belegen) und der [Bankabruf über FinTS](bank-fints.md); Kontoauszüge
 liest du als Datei ein oder rufst sie über Enable Banking ab.
 
+Anbieter ist Teufel-IT, die Firma des Maintainers ([Impressum](https://teufel-it.de/de/impressum/)). Das Hosting finanziert die
+Entwicklung von Haben mit.
+
 ### Was du bekommst
 
 - **Eine eigene Instanz** unter `dein-name.haben.app`, mit eigener Datenbank, getrennt von allen
@@ -24,7 +27,8 @@ liest du als Datei ein oder rufst sie über Enable Banking ab.
   Die [Hersteller-ID](einrichtung-elster.md#hersteller-id-wer-ist-hersteller), auf die man sonst
   Tage bis Wochen wartet, und ERiC bringen wir mit. Dein ELSTER-Zertifikat lädst du selbst hoch und bestätigst
   die Datenschutzhinweise der Finanzverwaltung.
-- **Hilfe zum Betrieb** per E-Mail. Steuerberatung ist das nicht.
+- **Hilfe zum Betrieb** per E-Mail: Störungen, Zugang, Updates und Backups. Fragen zur Bedienung
+  beantworten wir öffentlich (siehe [Fragen](#fragen)). Steuerberatung ist das nicht.
 - **Server in Deutschland:** Deine Instanz läuft bei netcup im Rechenzentrum Nürnberg. Die
   verschlüsselten Backups liegen zusätzlich bei Cloudflare R2.
 
@@ -69,7 +73,9 @@ nach einem Partner.
 ## Partnerprogramm
 
 IT-Dienstleister, Hoster und Steuerberatungen, die Haben für ihre Kunden einrichten und betreuen wollen, werden Partner
-über das [Partnerprogramm](https://speicherstadt.org/partner/).
+über das [Partnerprogramm](https://speicherstadt.org/partner/). Partner bekommen 30 % Rabatt auf gehostete
+Instanzen und legen den Preis für ihre Kunden selbst fest; zum Ausprobieren gibt es eine kostenlose Demo-Instanz, und wer
+jetzt Partner wird, zahlt im ersten Jahr keine Partnergebühr.
 
 ## Fragen
 

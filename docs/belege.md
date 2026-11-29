@@ -20,7 +20,7 @@ Beleg und Formular stehen nebeneinander, wenn die Fläche neben der Seitenleiste
 3. **Lieferant**, **Rechnungsnummer**, **Belegdatum** und **Kategorie** prüfen oder eintragen. Die **Kategorie** suchst du beim Tippen nach ihrer Nummer, ihrem Namen oder ihrer Gruppe, auch ohne Umlaute („burobedarf“ findet Bürobedarf); ein Klick ins Feld zeigt alle. Pfeiltasten bewegen sich durch die Treffer, Enter oder Tab übernehmen den markierten, Escape schließt die Liste. Ohne Treffer oder nach Escape bleibt beim Verlassen des Feldes die bisherige Kategorie; ein geleertes Feld nimmt sie beim Verlassen oder mit Enter weg, und Buchen verlangt dann wieder eine. Jeder Treffer nennt seine Gruppe, siehe [Kategorien](#kategorien). Seltenes liegt unter **Weitere Angaben**, zugeklappt: **USt-IdNr. des Lieferanten**, **Fällig am**, **Leistung von** und **Leistung bis**, **Währung** (bei Fremdwährung mit Kurs) und **Notiz**. Was dort gesetzt ist, steht in der Überschrift („Weitere Angaben: EUR · fällig 30.11.2026“). Der Bereich klappt von selbst auf, wenn die Währung nicht Euro ist, wenn du den innergemeinschaftlichen Erwerb ohne passende USt-IdNr. aus der EU wählst und wenn ein Fehler beim Speichern oder Buchen oder ein Hinweis „Vor dem Buchen“ ein Feld darin betrifft. **Leistung von** und **Leistung bis** nehmen den Leistungszeitraum auf, wenn er vom Belegdatum abweicht; liegt das Leistungsdatum nach dem Belegdatum, parkt Haben die Vorsteuer eines über die Bank bezahlten Belegs auf dem Zwischenkonto ([Vorsteuer (Kz 66)](umsatzsteuer.md#vorsteuer-kz-66)).
 4. Unter **Beträge je Steuersatz** Netto und Vorsteuer je Satz prüfen, oder nur das **Brutto** eintragen (siehe [Beträge](#beträge)). Mit **+ Steuersatz** kommt eine Zeile für einen weiteren Satz dazu (höchstens 19 %, 7 % und 0 % je einmal). Gehören Teile der Rechnung in verschiedene Kategorien, teilst du sie mit **Auf mehrere Kategorien aufteilen** auf (siehe [Auf mehrere Kategorien aufteilen](#auf-mehrere-kategorien-aufteilen)).
 5. Unter **Bezahlung** wählen, ob der Beleg über das Geschäftskonto, privat oder bar aus der Kasse bezahlt wurde (siehe [Bezahlung](belege-bezahlen.md#bezahlung)).
-6. **Bestätigen und buchen**, dann im Dialog **Buchen**. Ungespeicherte Änderungen werden dabei vorher gespeichert.
+6. **Bestätigen und buchen**, dann im Dialog **Buchen**. Ungespeicherte Änderungen werden dabei vorher gespeichert. Danach steht am Beleg „Gebucht …“ und dahinter „Im Journal:“ mit einem Link „Buchung vom …“ je Buchung ins [Journal](buchhaltung.md#die-seite-buchungen), auch für die [Vorsteuerfreigabe](umsatzsteuer.md#vorsteuer-kz-66).
 
 Mit **Speichern** sicherst du Zwischenstände, ohne zu buchen. Bis der gespeicherte Beleg geladen ist, sind die Felder kurz gesperrt, damit keine Eingabe verloren geht. Hinter **Bestätigen und buchen** öffnet das Menü **⋯** weitere Aktionen, derzeit **Mit KI neu auslesen** (nur mit eingerichteter KI-Auslesung).
 
@@ -45,7 +45,7 @@ Erlaubt sind PDF, JPEG, PNG, WebP, HEIC und E-Rechnungs-XML bis 20 MB je Datei. 
 2. **Ablegen unter dem SHA-256.** Die Datei wird unter ihrem SHA-256-Hash im Verzeichnis `DOCUMENTS_DIR` gespeichert (`<dir>/ab/abcdef…`), atomar über eine temporäre Datei. Beim Lesen prüft Haben den Hash erneut und meldet eine beschädigte Datei. Einmal am Tag prüft Haben außerdem alle Dateien, siehe [Dateien im Speicher](buchhaltung.md#manipulationserkennung-hash-kette-und-siegel).
 3. **Keine Dubletten.** Gibt es schon einen Beleg mit demselben Hash, entsteht kein zweiter; du landest beim vorhandenen.
 4. **E-Rechnung lesen.** Bei PDF und XML versucht Haben zuerst, eine E-Rechnung zu lesen (siehe unten).
-5. **KI-Auslesung.** Ist es keine E-Rechnung und ist die KI-Auslesung eingerichtet (Claude oder ein eigenes Modell), startet für PDF, JPEG, PNG und WebP die Auslesung im Hintergrund. Der Beleg zeigt solange „Wird ausgelesen“, Liste und Detailseite aktualisieren sich selbst.
+5. **KI-Auslesung.** Ist es keine E-Rechnung und ist die KI-Auslesung eingerichtet (Claude oder ein eigenes Modell), kommen PDF, JPEG, PNG und WebP in die [Warteschlange](#warteschlange-und-grenzen) und werden im Hintergrund ausgelesen. Der Beleg zeigt „Wartet auf Auslesung“, dann „Wird ausgelesen“; Liste und Detailseite aktualisieren sich selbst.
 6. **Eigene Rechnung erkennen.** Bei jedem Weg prüft Haben, ob du gerade eine eigene Ausgangsrechnung hochgeladen hast, und schlägt dann keine Ausgabe vor (siehe [Eigene Ausgangsrechnung erkennen](#eigene-ausgangsrechnung-erkennen)).
 
 Ohne E-Rechnung und ohne KI füllst du die Felder von Hand aus.
@@ -54,22 +54,26 @@ Ohne E-Rechnung und ohne KI füllst du die Felder von Hand aus.
 
 Unter **Einstellungen › E-Mail › Belege per E-Mail** trägst du ein Postfach ein, aus dem Haben sie selbst abholt:
 
-- **Zugang:** IMAP-Server, Port, Verschlüsselung, Benutzername, Passwort und Ordner für Eingangsrechnungen. Für Gmail, GMX, web.de, Posteo und mailbox.org sind Server und Port vorbelegt; Gmail, GMX und web.de brauchen ein App-Passwort bzw. freigeschaltetes IMAP. Das Passwort liegt verschlüsselt in der Datenbank.
+- **Zugang:** IMAP-Server, Port, Verschlüsselung, Benutzername, Passwort und Ordner für Eingangsrechnungen. Für Gmail, GMX, web.de, Posteo und mailbox.org sind Server und Port vorbelegt; Gmail, GMX und web.de brauchen ein App-Passwort bzw. freigeschaltetes IMAP. Das Passwort liegt verschlüsselt in der Datenbank. Die Verbindung ist immer verschlüsselt: „TLS“ (meist Port 993) von Anfang an, „STARTTLS“ (meist Port 143) mit Pflicht zur Verschlüsselung; bietet der Server kein STARTTLS an, bricht der Abruf mit einer Meldung ab, statt das Passwort unverschlüsselt zu senden.
 - **Freigegebene Absender:** optional.
     - **Einträge:** je eine Adresse (`rechnung@lieferant.example`) oder eine Domain (`lieferant.example`), durch Komma oder Zeilenumbruch getrennt. Groß- und Kleinschreibung zählt nicht, Unterdomains sind nicht mitgemeint. Ist die Liste leer, holt Haben Mails aller Absender.
-    - **Andere Absender:** ihre Mails bleiben **ungelesen im Postfach**. Haben legt nichts ab, liest nur die Absenderadresse (Kopfzeile „From“) und zählt die Mails: Die Zahl steht in den Einstellungen bei „Zuletzt abgerufen“ und in der Meldung von **Jetzt abrufen**. Absender und Betreff speichert Haben nicht, auch nicht im Abrufprotokoll. Die Mails zählen nicht zu den 50 je Lauf. Damit lässt sich auch ein Hauptpostfach anbinden. Gibst du einen Absender nachträglich frei, holt der nächste Abruf seine ungelesenen Mails nach.
+    - **Andere Absender:** ihre Mails bleiben **ungelesen im Postfach**. Haben legt nichts ab, liest nur die Absenderadresse (Kopfzeile „From“) und zählt die Mails: Die Zahl steht in den Einstellungen bei „Zuletzt abgerufen“ und in der Meldung von **Jetzt abrufen**. Absender und Betreff speichert Haben nicht, auch nicht im Abrufprotokoll. Die Mails zählen nicht zu den 50 je Lauf und Ordner. Damit lässt sich auch ein Hauptpostfach anbinden. Gibst du einen Absender nachträglich frei, holt der nächste Abruf seine ungelesenen Mails nach.
     - **Weiterleitungen:** Es zählt der Absender, der im Postfach ankommt; je nach Anbieter ist das die weiterleitende oder die ursprüngliche Adresse, im Zweifel trägst du beide ein.
     - **Grenze:** Haben vergleicht nur die Absenderadresse der Mail und prüft nicht, ob sie echt ist (SPF, DKIM). Die Freigabe hält Fremdes fern, schützt aber nicht vor gefälschten Absendern.
-- **Ordner für Ausgangsrechnungen:** optional, für Rechnungen, die ein Fremdsystem (etwa ein Shop) im Bcc an das Postfach schickt oder die du dorthin weiterleitest. Leer: aus. Haben liest den Ordner noch nicht und lässt ihn unberührt; fremde Ausgangsrechnungen [übernimmst du bisher als Upload](rechnungen.md#rechnungen-aus-einem-fremdsystem) mit **Ausgangsrechnung hochladen**. Diese Anhänge werden nie zu Eingangsbelegen. Der Ordner muss ein anderer sein als der für Eingangsrechnungen. Zwei getrennte Adressen richtest du im Postfach mit Alias oder Filterregel ein, die in den jeweiligen Ordner sortiert.
-- **Was abgeholt wird:** jede ungelesene Mail im Ordner (von freigegebenen Absendern). Ihre Anhänge gehen wie beim Hochladen zu den Belegen. E-Rechnungen werden gelesen, sonst greift die KI-Auslesung, und Dubletten erkennt Haben am Inhalt.
+- **Ordner für Ausgangsrechnungen:** optional, für Rechnungen, die ein Fremdsystem (etwa ein Shop) im Bcc an das Postfach schickt oder die du dorthin weiterleitest. Leer: aus.
+    - **Abruf:** Haben holt daraus die PDFs ungelesener Mails, mit derselben Absenderfreigabe und derselben Einstellung für „Nach dem Abruf“ wie beim Eingang. Diese Anhänge werden nie zu Eingangsbelegen; andere Dateien als PDF überspringt der Abruf.
+    - **Übernehmen:** Die PDFs erscheinen auf der Seite Rechnungen unter **Aus dem Postfach**. **Übernehmen** öffnet dasselbe Formular wie [Ausgangsrechnung hochladen](rechnungen.md#rechnungen-aus-einem-fremdsystem), bei einem Storno als E-Rechnung das zum Storno. Gebucht wird erst nach deiner Bestätigung.
+    - **Verwerfen:** Die Datei wird nicht übernommen und nicht wieder angeboten.
+    - **Ordner und Adressen:** Der Ordner muss ein anderer sein als der für Eingangsrechnungen. Zwei getrennte Adressen richtest du im Postfach mit Alias oder Filterregel ein, die in den jeweiligen Ordner sortiert.
+- **Was abgeholt wird:** jede ungelesene Mail in den eingetragenen Ordnern (von freigegebenen Absendern). Anhänge aus dem Eingangsordner gehen wie beim Hochladen zu den Belegen. E-Rechnungen werden gelesen, sonst greift die KI-Auslesung, und Dubletten erkennt Haben am Inhalt.
 - **Was übersprungen wird:** eingebettete Bilder wie Logos und Signaturen sowie Dateien, die kein Beleg sein können (Word, ZIP …), und Mails über 60 MB (deren Anhänge lädst du einzeln hoch). Der Grund steht im Abrufprotokoll.
-- **Danach** geschieht mit der Mail im Postfach, was unter **Nach dem Abruf** eingestellt ist. Am Beleg steht als Notiz, von wem und mit welchem Betreff er kam.
+- **Danach** geschieht mit der Mail im Postfach, was unter **Nach dem Abruf** eingestellt ist. Am Beleg aus dem Eingangsordner steht als Notiz, von wem und mit welchem Betreff er kam.
     - **Als gelesen markieren** (Standard): die Mail bleibt im Postfach.
     - **In einen Ordner verschieben:** in einen Zielordner im selben Postfach, den es schon geben muss und der ein anderer ist als Eingangs- und Ausgangsordner. So bleibt der Eingang leer, und die Mails liegen weiter im Postfach.
-    - **Löschen:** Die Mail wird im Postfach gelöscht, wenn jeder ihrer Anhänge als Beleg in Haben vorliegt. Haben behält die Anhänge sowie Absender und Betreff in der Notiz am Beleg; Mailtext und Original sind danach weg. Bei manchen Anbietern landet sie zuerst im Papierkorb. So läuft das Konto nicht voll. Beim Umstellen auf „Löschen“ fragt Haben vor dem Speichern nach.
+    - **Löschen:** Die Mail wird im Postfach gelöscht, wenn jeder ihrer Anhänge in Haben vorliegt, als Beleg oder als PDF aus dem Ausgangsordner. Haben behält die Anhänge sowie Absender und Betreff (beim Beleg in der Notiz); Mailtext und Original sind danach weg. Bei manchen Anbietern landet sie zuerst im Papierkorb. So läuft das Konto nicht voll. Beim Umstellen auf „Löschen“ fragt Haben vor dem Speichern nach. Verwirfst du ein PDF unter **Aus dem Postfach**, nachdem seine Mail gelöscht ist, zeigt die Oberfläche die Datei nicht mehr an.
     - **Voraussetzung am Server:** „Löschen“ braucht gezieltes Löschen (UIDPLUS), „In einen Ordner verschieben“ MOVE oder UIDPLUS. Fehlt das, bricht der Abruf vor der ersten Mail mit einer Meldung ab, damit keine Mails anderer Programme mitgelöscht werden; dann bleibt nur „Als gelesen markieren“.
-    - **Was bleibt:** Verschoben oder gelöscht wird erst, wenn die Anhänge abgelegt und die Mail protokolliert ist. Mails nicht freigegebener Absender bleiben ungelesen im Eingang. Mails, deren Verarbeitung scheitert, bleiben dort als gelesen markiert, ebenso, wenn du „Löschen“ gewählt hast, Mails über 60 MB, Mails mit einem übersprungenen Anhang und Mails ohne Anhang; so kannst du die Anhänge von Hand holen oder den Mailtext lesen. Eine Mail, die nur Transportmittel für die Rechnung ist, muss nicht aufbewahrt werden. Stehen im Mailtext ergänzende Angaben (etwa abweichende Zahlungskonditionen), gehört die Mail aufbewahrt ([BMF-Schreiben vom 28.11.2019](https://www.lfst.bayern.de/fileadmin/RESSOURCEN/INFORMATIONEN/Steuerinfos/Weitere_Themen/Aussenpruefung/2019-11-28-GoBD-1.pdf), Rz. 121). Deshalb löscht Haben Mails ohne Anhang nie; bei Mails mit Anhang ist der Text mit „Löschen“ auch dann weg, wähle für solche Mails besser „In einen Ordner verschieben“. Lässt sich eine Mail nicht verschieben oder löschen (etwa weil der Zielordner fehlt), bleibt sie als gelesen markiert im Eingang, der Abruf läuft weiter, und der Fehler steht in den Einstellungen unter „Letzter Abruf“.
-- **Wann:** stündlich, solange „Stündlich abrufen“ an ist, oder sofort mit **Jetzt abrufen**. Je Lauf höchstens 50 Mails.
+    - **Was bleibt:** Verschoben oder gelöscht wird erst, wenn die Anhänge abgelegt und die Mail protokolliert ist. Mails nicht freigegebener Absender bleiben ungelesen in ihrem Ordner. Mails, deren Verarbeitung scheitert, bleiben dort als gelesen markiert, ebenso, wenn du „Löschen“ gewählt hast, Mails über 60 MB, Mails mit einem übersprungenen Anhang und Mails ohne Anhang; so kannst du die Anhänge von Hand holen oder den Mailtext lesen. Eine Mail, die nur Transportmittel für die Rechnung ist, muss nicht aufbewahrt werden. Stehen im Mailtext ergänzende Angaben (etwa abweichende Zahlungskonditionen), gehört die Mail aufbewahrt ([BMF-Schreiben vom 28.11.2019](https://www.lfst.bayern.de/fileadmin/RESSOURCEN/INFORMATIONEN/Steuerinfos/Weitere_Themen/Aussenpruefung/2019-11-28-GoBD-1.pdf), Rz. 121). Deshalb löscht Haben Mails ohne Anhang nie; bei Mails mit Anhang ist der Text mit „Löschen“ auch dann weg, wähle für solche Mails besser „In einen Ordner verschieben“. Lässt sich eine Mail nicht verschieben oder löschen (etwa weil der Zielordner fehlt), bleibt sie als gelesen markiert in ihrem Ordner, der Abruf läuft weiter, und der Fehler steht in den Einstellungen unter „Letzter Abruf“.
+- **Wann:** stündlich, solange „Stündlich abrufen“ an ist, oder sofort mit **Jetzt abrufen**. Je Lauf höchstens 50 Mails je Ordner.
 
 Am besten richtest du eine eigene Adresse oder einen Ordner mit Filterregel ein, etwa `belege@…` oder „Rechnungen“, und leitest Rechnungen dorthin weiter. Im Hauptpostfach würde Haben ohne Absenderfreigabe jede ungelesene Mail anfassen.
 
@@ -94,7 +98,7 @@ Für Ausgaben, die in festen Abständen mit gleichem Betrag anfallen, etwa Büro
 1. **Neuer Dauerbeleg** öffnen.
 2. **Bezeichnung**, **Lieferant** (aus den Kontakten, mit Suche und Anlegen wie am Beleg, oder frei), optional **USt-IdNr.** und **Vertrags- oder Kundennummer**, **Kategorie** (mit Suche wie am Beleg) und **Bezahlung** eintragen.
 3. Unter **Termine** das **Intervall** (wöchentlich, alle 2 oder 4 Wochen, monatlich, alle 2 Monate, vierteljährlich, halbjährlich, jährlich), **Erster Beleg am**, optional **Endet nach dem** und **Fällig Tage nach dem Termin** wählen.
-4. Unter **Dokument** den **Vertrag oder die Dauerrechnung** hochladen (PDF, Foto oder E-Rechnung wie beim Hochladen eines Belegs, bis 20 MB) und angeben, ob das Dokument die Umsatzsteuer gesondert ausweist; unter **Beträge je Termin** die Beträge je Steuersatz eintragen.
+4. Unter **Dokument** den **Vertrag oder die Dauerrechnung** hochladen (PDF, Foto oder E-Rechnung wie beim Hochladen eines Belegs, bis 20 MB) und angeben, was es zur Umsatzsteuer sagt (siehe unten); unter **Beträge je Termin** die Beträge je Steuersatz eintragen.
 5. **Dauerbeleg anlegen**.
 
 | Feld | Bedeutung |
@@ -102,7 +106,7 @@ Für Ausgaben, die in festen Abständen mit gleichem Betrag anfallen, etwa Büro
 | Erster Beleg am, später Nächster Beleg am | Belegdatum des nächsten Belegs, etwa der Zahlungsbeginn laut Vertrag. Bei Monaten liegen die folgenden Termine am selben Tag im Monat; der 31. wird in kürzeren Monaten zum Monatsende (28. oder im Schaltjahr 29. Februar) und springt danach zurück. Bei Wochen liegen sie 7, 14 bzw. 28 Tage später, am selben Wochentag. Beides wie bei [wiederkehrenden Rechnungen](rechnungen.md#wiederkehrende-rechnungen). |
 | Endet nach dem | optional. Der letzte Beleg entsteht am letzten Termin bis zu diesem Tag, danach ist der Dauerbeleg beendet. |
 | Fällig Tage nach dem Termin | **Fällig am** des Belegs: 0 am Termin, 3 etwa für eine Miete bis zum dritten des Monats. |
-| Vertrags- oder Kundennummer | steht als Rechnungsnummer an jedem Beleg, im Verwendungszweck einer [SEPA-Überweisung](belege-bezahlen.md#überweisen-sepa-datei) und hilft dem Bankabgleich. |
+| Vertrags- oder Kundennummer | steht als Rechnungsnummer an jedem Beleg, im Verwendungszweck einer [SEPA-Überweisung](belege-bezahlen.md#überweisen-sepa-datei) und des [GiroCodes](belege-bezahlen.md#überweisen-per-girocode) und hilft dem Bankabgleich. |
 | Bezahlung | wie am Beleg: Geschäftskonto, privat (bei GmbH und UG „Vom Gesellschafter ausgelegt“) oder Kasse (siehe [Bezahlung](belege-bezahlen.md#bezahlung)). |
 
 ### Was zu jedem Termin entsteht
@@ -115,12 +119,18 @@ Der Server prüft kurz nach dem Start und danach stündlich, ob ein Termin fäll
 
 Einen ungebuchten Beleg aus einem Dauerbeleg kannst du [löschen](#löschen), etwa für einen mietfreien Monat; Haben legt ihn nicht neu an. Die Datei bleibt, solange die Vorlage sie nutzt.
 
-### Vorsteuer nur mit Steuerausweis
+### Vorsteuer nur mit Steuerausweis oder als Kleinbetragsrechnung
 
-Vorsteuer ziehst du nur aus einer Rechnung ab, die die Umsatzsteuer gesondert ausweist (§ 15 Abs. 1 Nr. 1 und § 14 Abs. 4 Nr. 8 UStG). Ein Vertrag gilt als Rechnung, wenn er die Pflichtangaben enthält, bei Miete etwa ein Mietvertrag mit Steuerbetrag nach einer Option zur Umsatzsteuer (§ 9 UStG), oder eine Dauerrechnung des Leasinggebers.
+Vorsteuer ziehst du nur aus einer Rechnung ab, die die Umsatzsteuer gesondert ausweist (§ 15 Abs. 1 Nr. 1 und § 14 Abs. 4 Nr. 8 UStG); bei einer Kleinbetragsrechnung bis 250 € wirkt der angegebene Steuersatz wie der gesonderte Ausweis (§ 33 UStDV, UStAE 14c.2 Abs. 1 Satz 10). Ein Vertrag gilt als Rechnung, wenn er die Pflichtangaben enthält, bei Miete etwa ein Mietvertrag mit Steuerbetrag nach einer Option zur Umsatzsteuer (§ 9 UStG), oder eine Dauerrechnung des Leasinggebers.
 
-- Weist das Dokument die Steuer aus, setzt du den Haken **Das Dokument weist die Umsatzsteuer gesondert aus** und trägst Netto und Umsatzsteuer je Satz ein; die Steuer rechnet Haben aus dem Netto vor. Gibt es noch keine Zeile mit 19 %, setzt der Haken die Zeile mit 0 % auf 19 %; einen steuerfreien Teil stellst du danach wieder auf 0 %. Den Haken zu entfernen ändert keinen Satz. Statt des Netto kannst du das **Brutto** eintragen; Haben teilt es wie am Beleg auf (siehe [Beträge](#beträge)).
-- Ohne Haken gibt es kein Feld für die Steuer, und Haben lehnt eine Vorlage mit Steuer ab: „Vorsteuer nur mit einem Dokument, das die Umsatzsteuer gesondert ausweist …“. Den Betrag erfasst du dann mit 0 %, etwa für steuerfreie Miete (§ 4 Nr. 12 UStG) oder Versicherungsbeiträge. Die Notiz am Beleg sagt, dass das Dokument keine Steuer ausweist.
+Unter **Umsatzsteuer im Dokument** wählst du, was das Dokument zur Steuer sagt:
+
+- **Weist die Umsatzsteuer gesondert aus:** Du trägst Netto und Umsatzsteuer je Satz ein; die Steuer rechnet Haben aus dem Netto vor. Statt des Netto kannst du das **Brutto** eintragen; Haben teilt es wie am Beleg auf (siehe [Beträge](#beträge)).
+- **Nennt nur Endbetrag und Steuersatz, höchstens 250 € je Termin (Kleinbetragsrechnung):** etwa ein Abo „11,90 € monatlich inkl. 19 % USt“. Der Vertrag ist zusammen mit dem Zahlungsbeleg die Rechnung über den einzelnen Termin (§ 31 Abs. 1 UStDV, entsprechend nach UStAE 14.6 Abs. 2); die Grenze gilt deshalb je Termin, über alle Sätze. Du trägst je Satz nur das **Brutto** ein, Haben teilt es auf wie am Beleg (siehe [Beträge](#beträge)); ein anderer Satz teilt denselben Endbetrag neu auf. Über 250 € lehnt Haben ab, dann braucht es ein Dokument mit Steuerausweis. Die Notiz am Beleg nennt die Kleinbetragsrechnung.
+- **Weist keine Umsatzsteuer aus:** Es gibt kein Feld für die Steuer, und Haben lehnt eine Vorlage mit Steuer ab: „Vorsteuer nur mit einem Dokument, das die Umsatzsteuer gesondert ausweist …“. Den Betrag erfasst du mit 0 %, etwa für steuerfreie Miete (§ 4 Nr. 12 UStG) oder Versicherungsbeiträge. Die Notiz am Beleg sagt, dass das Dokument keine Steuer ausweist.
+
+Wählst du Steuerausweis oder Kleinbetragsrechnung und gibt es noch keine Zeile mit 19 %, springt die Zeile mit 0 % auf 19 %; einen steuerfreien Teil stellst du danach wieder auf 0 %. Von „Weist keine Umsatzsteuer aus“ zur Kleinbetragsrechnung bleibt der eingetragene Betrag der Endbetrag. Zurück zu „Weist keine Umsatzsteuer aus“ ändert keinen Satz.
+
 - Ohne Vorsteuerabzug bucht Haben wie bei jedem Beleg den Bruttobetrag als Aufwand, ohne Vorsteuer.
 
 Gebucht wird wie jeder Beleg, im Beispiel 1.000 € Miete zuzüglich 19 % mit der Kategorie Miete für Geschäftsräume (SKR04 in Klammern):
@@ -196,17 +206,28 @@ Eine Seite gilt nur dann als lesbar, wenn ihr Text mehr ist als ein Stempel, ein
 Haben prüft die Antwort und zeigt Auffälligkeiten als Hinweis am Beleg:
 
 - Netto plus Steuer weicht vom Gesamtbetrag ab.
-- Netto oder Steuer ist nicht lesbar, auch bei genau drei Nachkommastellen (siehe unten).
+- Netto, Steuer oder Gesamtbetrag ist nicht lesbar, auch bei genau drei Nachkommastellen (siehe unten).
 - Ein Betrag oder der Gesamtbetrag wurde auf Cent gerundet (siehe unten).
 - Die Währung ist nicht Euro und der Kurs des Monats ist noch nicht veröffentlicht: Die Beträge stehen dann als Originalbeträge am Beleg, der Kurs fehlt noch.
 - Der Hinweis der KI zu unklaren Stellen.
 - Beim eigenen Modell: Das PDF hatte mehr Seiten als ausgelesen wurden; mit `EXTRACTION_INPUT=text` auch Seiten ohne Text und ein gekürzter Text.
 
-Die KI bucht nie selbst. Jeder ausgelesene Beleg bleibt im Status „Zu prüfen“, bis du ihn mit **Bestätigen und buchen** bestätigst. Mit **Mit KI neu auslesen** im Menü **⋯** neben **Bestätigen und buchen** kannst du die Auslesung wiederholen, solange der Beleg nicht gebucht ist; dabei werden die Felder überschrieben und eine Aufteilung auf mehrere Kategorien verworfen. Fehler (ungültiger Schlüssel, Auslastung, keine Verbindung, Zeitüberschreitung, unbekanntes Modell, Antwort im falschen Format, abgelehnte Auslesung) stehen am Beleg, der dann den Status „Prüfen“ trägt.
+Die KI bucht nie selbst. Jeder ausgelesene Beleg bleibt im Status „Zu prüfen“, bis du ihn mit **Bestätigen und buchen** bestätigst. Mit **Mit KI neu auslesen** im Menü **⋯** neben **Bestätigen und buchen** kannst du die Auslesung wiederholen, solange der Beleg nicht gebucht ist; dabei werden die Felder überschrieben und eine Aufteilung auf mehrere Kategorien verworfen. Fehler (ungültiger Schlüssel, Auslastung, keine Verbindung, Zeitüberschreitung, unbekanntes Modell, Antwort im falschen Format, abgelehnte Auslesung, Anfrage über der Grenze) stehen am Beleg, der dann den Status „Prüfen“ trägt.
 
-**Beträge mit mehr als zwei Nachkommastellen:** Rechnet das Modell einen Zwischenwert aus, statt den gedruckten Betrag abzuschreiben, kommen etwa 42,1336 € zurück. Ab vier Nachkommastellen rundet Haben kaufmännisch auf Cent, statt den Betrag zu verwerfen, und schreibt an den Beleg, worauf es gerundet hat („Betrag zu 19 % mit mehr als zwei Nachkommastellen: netto 42,13 €, Steuer 8,01 €, gerundet“). Genau drei Nachkommastellen bei Netto oder Steuer gelten weiter als nicht lesbar, denn `1,234` kann auch ein Tausendertrennzeichen sein: Der Beleg zeigt dann „Betrag zu 19 % nicht lesbar“, und du trägst die Beträge von Hand ein. Hat nur der Gesamtbetrag drei, erscheint kein Hinweis, und die Summenprüfung entfällt. Die Summenprüfung rechnet mit den gerundeten Werten und meldet eine Abweichung weiter, damit du hinsiehst. Prüfe den Beleg trotzdem, denn die gerundeten Beträge sind gerechnet und nicht abgelesen.
+**Beträge mit mehr als zwei Nachkommastellen:** Rechnet das Modell einen Zwischenwert aus, statt den gedruckten Betrag abzuschreiben, kommen etwa 42,1336 € zurück. Ab vier Nachkommastellen rundet Haben kaufmännisch auf Cent, statt den Betrag zu verwerfen, und schreibt an den Beleg, worauf es gerundet hat („Betrag zu 19 % mit mehr als zwei Nachkommastellen: netto 42,13 €, Steuer 8,01 €, gerundet“). Genau drei Nachkommastellen bei Netto oder Steuer gelten weiter als nicht lesbar, denn `1,234` kann auch ein Tausendertrennzeichen sein: Der Beleg zeigt dann „Betrag zu 19 % nicht lesbar“, und du trägst die Beträge von Hand ein. Ist der Gesamtbetrag angegeben, aber nicht lesbar, steht am Beleg „Gesamtbetrag nicht lesbar“; die Summenprüfung entfällt dann, weil ihr der Vergleichswert fehlt. Sonst rechnet sie mit den gerundeten Werten und meldet eine Abweichung weiter, damit du hinsiehst. Prüfe den Beleg trotzdem, denn die gerundeten Beträge sind gerechnet und nicht abgelesen.
 
 Bei der Kategorie haben die gebuchten Belege desselben Lieferanten Vorrang vor dem Vorschlag der KI: Haben nimmt die Kategorie, unter der sie am häufigsten gebucht sind, bei Gleichstand die zuletzt gebuchte. So wechselt der Vorschlag nicht, nur weil ein Lieferant wie Amazon einmal etwas anderes geliefert hat. Wie das gezählt wird, steht unter [Vorschläge aus früheren Belegen](#vorschläge-aus-früheren-belegen).
+
+### Warteschlange und Grenzen
+
+Haben liest höchstens so viele Belege gleichzeitig aus, wie unter **Parallele Anfragen** eingestellt ist (Vorgabe 4), und die Liste von oben nach unten: Hochgeladene (auch per E-Mail und REST-API) kommen vor allen Wartenden dran, der zuletzt hochgeladene zuerst, ebenso **Mit KI neu auslesen** an einem Beleg. Ein wartender Beleg behält seinen Platz und wird nicht doppelt ausgelesen.
+
+Über der Liste steht, wie viele Belege warten, ausgelesen werden (ihr Punkt pulsiert) und fehlgeschlagen sind:
+
+- **Anhalten** und **Fortsetzen:** Laufende Belege werden noch fertig, die übrigen warten, auch über einen Neustart hinweg. Wartet eine Anfrage noch auf ihren Platz in den Grenzen, geht ihr Beleg zurück in die Warteschlange.
+- **Neu auslesen** für die markierten ungebuchten Belege und **Fehlgeschlagene neu auslesen**, beide in der Reihenfolge, die die Liste beim Klick zeigt (bei `?sort=datum&dir=ab` das neueste Belegdatum zuerst). Ein zweiter Lauf hilft auch ohne Fehler, denn ein Modell liefert nicht immer dasselbe.
+
+Unter **Einstellungen › KI-Assistenten und API › Grenzen der Belegauslesung** stellst du die parallelen Anfragen und das Kontingent deines Anbieters ein: Tokens je Anfrage, Anfragen pro Minute und Tokens pro Minute, je optional, gezählt über die letzten 60 Sekunden. Haben schickt die nächste Anfrage erst, wenn sie alle gesetzten Grenzen einhält. Eine Anfrage, die allein schon über den Tokens je Anfrage oder den Tokens pro Minute liegt, schickt es nicht; der Grund steht am Beleg. Die Tokens schätzt Haben vor dem Senden, eher zu hoch: drei Zeichen Text je Token, 1.600 je Bild oder PDF-Seite, 1.000 für die Antwort. Meldet der Dienst trotzdem „ausgelastet“ (HTTP 429), steht der Fehler am Beleg, und Haben fragt für ihn nicht von selbst erneut, auch bei Claude nicht.
 
 ## Vorschläge aus früheren Belegen
 
@@ -223,7 +244,7 @@ Für Bankumsätze ohne Beleg lernt der Bankabgleich auf dieselbe Weise aus früh
 
 Lädst du eine Rechnung hoch, die du selbst ausgestellt hast, etwa das PDF aus einem Shop oder einem anderen Rechnungsprogramm, ist das keine Ausgabe. Haben erkennt solche Belege und schreibt dann an den Beleg „Das ist eine eigene Ausgangsrechnung, keine Ausgabe“ mit den Gründen dafür. Eine Kategorie wird nicht vorgeschlagen, auch nicht die der bisherigen Belege desselben „Lieferanten“. Gebucht oder gelöscht wird nichts: Der Beleg bleibt „Zu prüfen“. Ist es doch ein Eingangsbeleg, trägst du Kategorie und Beträge von Hand ein. Offene Ausgangsrechnungen aus einem anderen Programm übernimmst du beim Umzug als offene Posten ([Lexoffice](lexoffice.md#schritt-3-offene-posten-übernehmen), [sevDesk](sevdesk.md)) oder über den [JSON-Eingang](belegimport.md). Laufende Rechnungen aus einem anderen Programm übernimmst du unter [Rechnungen aus einem Fremdsystem](rechnungen.md#rechnungen-aus-einem-fremdsystem).
 
-Verglichen wird mit den [Firmendaten](einrichtung.md): USt-IdNr., Steuernummer (wie eingetragen und im ELSTER-Format), IBAN, Firmenname und PLZ. Fehlt dort eine Angabe, trägt sie nichts bei.
+Verglichen wird mit den [Firmendaten](einrichtung.md): USt-IdNr., Steuernummer (wie eingetragen und im ELSTER-Format), IBAN, Firmenname und PLZ, dazu die PLZ der [abweichenden Postanschrift](einrichtung.md#abweichende-postanschrift). Fehlt dort eine Angabe, trägt sie nichts bei.
 
 Haben sammelt dafür Hinweise und gewichtet sie. Je nach Stärke steht am Beleg „eine eigene Ausgangsrechnung“ (sicher) oder „vermutlich eine eigene Ausgangsrechnung“; schwache oder widersprüchliche Hinweise ergeben keinen Hinweis am Beleg.
 
@@ -344,7 +365,7 @@ Beispiel, alles zu 19 %: 100,00 € Handelsware, 50,00 € Software und 20,00 �
 
 Ohne Vorsteuerabzug (etwa als Kleinunternehmer oder mit steuerfreien Umsätzen: die Steuer nach § 13b schuldest du trotzdem) fehlt die Vorsteuerzeile, und neben jedem Netto steht auf demselben Konto sein Anteil an der Steuer als Aufwand (Steuerschlüssel `keineVSt`), im Beispiel 22,80 €, 11,40 €, 3,80 € und 9,50 €; zusammen genau Netto und Steuer des Belegs. So trägt das Journal die Bemessungsgrundlage (Kz 46 bzw. 84) netto, wie die Voranmeldung. Die Voranmeldung (Kz 46/47 bzw. 84/85 und 67) kommt wie ohne Aufteilung aus den Beträgen je Satz. In der [EÜR](auswertungen.md) zählt die Zahlung je Zeile mit ihrem Netto; die Summe ist dieselbe wie ohne Aufteilung, denn gezahlt ist nur netto, und die Steuer nach § 13b geht mit der Voranmeldung ans Finanzamt. Wie ohne Aufteilung gilt § 13b nicht für Wareneinkäufe und nur zu 19 % oder 7 %. Die Gebühren im Konto des Dienstleisters ordnest du dem aufgeteilten Beleg wie jedem anderen mit [Alle offenen Gebühren … diesem Beleg zuordnen](bank-zahlungsdienstleister.md) zu.
 
-**Noch nicht mit Aufteilung:** innergemeinschaftlicher Erwerb, Privatanteil, Fremdwährung und Anlagegüter. Haben lehnt das Buchen dann mit Grund ab („Innergemeinschaftlicher Erwerb mit Aufteilung wird nicht unterstützt“ usw.); solche Teile erfasst du als eigenen Beleg. Bei innergemeinschaftlichem Erwerb und Fremdwährung ist der Knopf zum Aufteilen gesperrt, mit Aufteilung fehlt das Feld **Privatanteil in %**.
+**Noch nicht mit Aufteilung:** innergemeinschaftlicher Erwerb, Privatanteil, Fremdwährung und Anlagegüter. Haben lehnt das Buchen dann mit Grund ab („Innergemeinschaftlicher Erwerb mit Aufteilung wird nicht unterstützt“ usw.); solche Teile erfasst du als eigenen Beleg. Bei innergemeinschaftlichem Erwerb und Fremdwährung ist der Knopf zum Aufteilen gesperrt, mit Aufteilung fehlt das Feld **Privatanteil in %**. Zeilen, die alle dieselbe Kategorie und dasselbe eigene Konto tragen, sind keine Aufteilung: Haben bucht sie wie einen Beleg mit dieser Kategorie, und Liste und `belege.csv` zeigen diese Kategorie ([Entscheidung](adr/belege-positionen.md)).
 
 ## Privatanteil
 
@@ -358,7 +379,7 @@ Den Privatanteil gibt es nur im Einzelunternehmen; bei einer GmbH oder UG fehlt 
 
 [Ohne Vorsteuerabzug](#ohne-vorsteuerabzug) wird der betriebliche Teil samt Steuer Ausgabe, im Beispiel 38,08 €.
 
-Vorgaben je Kategorie stellst du in den [Einstellungen](einrichtung.md#privatanteile) ein (Telefon, Internet). Sie werden beim Wählen der Kategorie und beim Auslesen übernommen. Bei Anlagegütern gibt es keinen Privatanteil; für Firmenwagen gilt die [Listenpreismethode](anlagen.md#private-nutzung-von-firmenwagen).
+Vorgaben je Kategorie stellst du in den [Einstellungen](einrichtung.md#privatanteile) ein (Telefon, Internet). Sie werden beim Wählen der Kategorie und beim Auslesen übernommen. Gespeichert wird der Privatanteil je Steuersatz als Position **Privatentnahme** mit dem privaten Teil von Netto und Steuer, gerundet wie die Buchung oben ([Entscheidung](adr/belege-positionen.md)). Bei Anlagegütern gibt es keinen Privatanteil; für Firmenwagen gilt die [Listenpreismethode](anlagen.md#private-nutzung-von-firmenwagen).
 
 ## Belege aus dem Ausland
 
@@ -366,7 +387,7 @@ Vorgaben je Kategorie stellst du in den [Einstellungen](einrichtung.md#privatant
 
 ## Bezahlen
 
-<a id="bezahlung"></a><a id="überweisen-sepa-datei"></a><a id="abweichende-iban-in-der-e-rechnung"></a><a id="skonto"></a><a id="vermerk-am-beleg"></a><a id="die-datei"></a><a id="verrechnen-ohne-zahlung"></a>Bezahlung über Geschäftskonto, privat oder Kasse, Überweisen per SEPA-Datei und Verrechnen ohne Zahlung stehen unter [Belege bezahlen](belege-bezahlen.md).
+<a id="bezahlung"></a><a id="überweisen-sepa-datei"></a><a id="abweichende-iban-in-der-e-rechnung"></a><a id="skonto"></a><a id="vermerk-am-beleg"></a><a id="die-datei"></a><a id="verrechnen-ohne-zahlung"></a>Bezahlung über Geschäftskonto, privat oder Kasse, Überweisen per SEPA-Datei oder GiroCode und Verrechnen ohne Zahlung stehen unter [Belege bezahlen](belege-bezahlen.md).
 
 ## Buchen
 
@@ -471,7 +492,7 @@ Was das Zwischenkonto für die Auswertungen bedeutet:
 
 ## Belege nacheinander prüfen
 
-Nach einem Import liegen oft viele Belege auf „Zu prüfen“. Damit du sie ohne Umweg über die Liste abarbeitest, steht oben in der Detailansicht **‹ Vorheriger**, die Position („3 von 17“) und **Nächster ›**. Die Reihenfolge ist die der Liste: offene zuerst, dann nach Belegdatum.
+Nach einem Import liegen oft viele Belege auf „Zu prüfen“. Damit du sie ohne Umweg über die Liste abarbeitest, steht oben in der Detailansicht **‹ Vorheriger**, die Position („3 von 17“) und **Nächster ›**. Die Reihenfolge ist die der Liste ohne gewählte Spalte: der zuletzt hochgeladene Beleg zuerst.
 
 - **Nach dem Buchen** springt die Ansicht zum nächsten Beleg „Zu prüfen“; am Ende der Liste geht es vorn weiter. Ist keiner mehr offen, bleibt der gebuchte Beleg stehen, darüber steht „Alle Belege geprüft“ mit einem Link zur Liste.
 - **Hierbleiben:** Entfernst du den Haken **Nach dem Buchen zum nächsten offenen Beleg** unter den Knöpfen, bleibt die Ansicht nach dem Buchen beim gebuchten Beleg, etwa um ihn danach im Bankabgleich zuzuordnen. Haben merkt sich die Wahl in diesem Browser.
@@ -498,7 +519,7 @@ Die Vorsteuer eines gebuchten Belegs zählt im Monat seines **Belegdatums**, auc
 Ein gebuchter Beleg lässt sich nicht mehr ändern oder löschen (GoBD). Hast du dich vertippt, etwa den Bruttobetrag ins Feld **Netto** geschrieben, hebst du ihn mit **Beleg stornieren** auf und erfasst ihn richtig neu, wie bei einer Stornorechnung.
 
 1. Den gebuchten Beleg öffnen und **Beleg stornieren** klicken. Im Dialog stehen Lieferant, Belegdatum und Betrag, die Folgen des Stornos und das Feld **Grund** (optional, z. B. „Brutto als Netto erfasst“). Gibt es Bankzuordnungen, werden sie mit Datum, Buchungstext und Betrag aufgeführt.
-2. Im Dialog **Stornieren** klicken. Der Beleg zeigt danach „Storniert mit einer Gegenbuchung zum …“ mit einem Link auf die Gegenbuchung im Journal, in der Liste steht er als **Storniert**.
+2. Im Dialog **Stornieren** klicken. Der Beleg zeigt danach „Storniert mit einer Gegenbuchung zum …“ mit einem Link auf die Gegenbuchung im Journal, in der Liste steht er als **Storniert**. Hinter „Im Journal:“ bleiben die Buchungen stehen, die Gegenbuchungen als „Gegenbuchung vom …“.
 3. **Neu erfassen** legt einen neuen Entwurf mit derselben Datei und den Feldern des stornierten Belegs an, mit Beträgen und Aufteilung. Du korrigierst ihn und buchst ihn wie jeden anderen. Gibt es den Entwurf schon, führt **Zur Neuerfassung** dorthin.
 
 Was dabei passiert:
@@ -531,15 +552,16 @@ Nicht stornieren lassen sich:
 
 ## Liste und Status
 
-Die Liste zeigt Datum, Lieferant mit Rechnungsnummer und Quelle (ZUGFeRD, XRechnung, KI oder Hand), Kategorie mit der Nummer ihres Kontos (bei einer Aufteilung „Aufgeteilt auf 3 Zeilen“, darunter ein [eigenes Konto](buchhaltung.md#eigene-konten), wenn der Beleg eines hat), Bruttobetrag und Status. Ungebuchte Belege stehen oben, solange du nicht nach einer Spalte sortierst; die Zahl „… zu prüfen“ in der Kopfzeile zählt sie.
+Die Liste zeigt Datum, Lieferant mit Rechnungsnummer und Quelle (ZUGFeRD, XRechnung, KI oder Hand), Kategorie mit der Nummer ihres Kontos (bei einer Aufteilung „Aufgeteilt auf 3 Zeilen“, darunter ein [eigenes Konto](buchhaltung.md#eigene-konten), wenn der Beleg eines hat), Bruttobetrag und Status. Solange du nicht nach einer Spalte sortierst, steht der zuletzt hochgeladene Beleg oben, gebucht oder nicht, und über der Liste steht „Zuletzt hochgeladen zuerst“; ändert sich der Status, bleibt die Zeile, wo sie ist. Die Zahl „… zu prüfen“ in der Kopfzeile zählt die ungebuchten.
 
-Über der Liste filtern **Alle**, **Zu prüfen** (alle ungebuchten Belege, auch „Wird ausgelesen“ und „Prüfen“, mit ihrer Zahl) und **Gebucht** (auch stornierte). Der Filter steht als `status` in der Adresse, bleibt bei Sortierung und Suche erhalten und lässt sich verlinken. Die Suche gilt innerhalb des gewählten Filters; findet sie dort nichts, nennt die Meldung den Filter. Ohne Belege nennt die Liste den ersten Schritt: oben ablegen, zum Beispiel eine Stromrechnung, und solange kein Postfach eingerichtet ist, der Knopf **Postfach für Belege einrichten**. Unter „Zu prüfen“ und „Gebucht“ sagt sie, dass nichts mehr zu prüfen ist oder noch nichts gebucht wurde.
+Über der Liste filtern **Alle**, **Zu prüfen** (alle ungebuchten Belege, auch „Wartet auf Auslesung“, „Wird ausgelesen“ und „Prüfen“, mit ihrer Zahl) und **Gebucht** (auch stornierte). Der Filter steht als `status` in der Adresse, bleibt bei Sortierung und Suche erhalten und lässt sich verlinken. Die Suche gilt innerhalb des gewählten Filters; findet sie dort nichts, nennt die Meldung den Filter. Ohne Belege nennt die Liste den ersten Schritt: oben ablegen, zum Beispiel eine Stromrechnung, und solange kein Postfach eingerichtet ist, der Knopf **Postfach für Belege einrichten**. Unter „Zu prüfen“ und „Gebucht“ sagt sie, dass nichts mehr zu prüfen ist oder noch nichts gebucht wurde.
 
 Die Spaltenköpfe Datum, Lieferant, Kategorie, Brutto und Status sortieren die Liste, die Kategorie nach der Nummer. Der erste Klick sortiert absteigend, ein zweiter Klick auf denselben Kopf dreht die Richtung; der aktive Kopf zeigt einen Pfeil. Die Sortierung steht als `sort` und `dir` in der Adresse, lässt sich also verlinken und bleibt beim Neuladen erhalten.
 
 | Status | Bedeutung |
 | --- | --- |
-| Wird ausgelesen | Die KI liest den Beleg gerade. Das Formular ist solange gesperrt. Wurde der Server während der Auslesung neu gestartet, zeigt der Beleg beim nächsten Öffnen einen Fehler, und du liest ihn erneut aus oder füllst ihn von Hand aus. |
+| Wartet auf Auslesung | Der Beleg steht in der [Warteschlange](#warteschlange-und-grenzen) der KI-Auslesung. Das Formular ist solange gesperrt. |
+| Wird ausgelesen | Die KI liest den Beleg gerade; der Punkt pulsiert. Das Formular ist solange gesperrt. Wurde der Server während der Auslesung neu gestartet, kommt der Beleg an seinem Platz in der Warteschlange wieder dran. |
 | Zu prüfen | Bereit zur Prüfung, noch nicht gebucht. |
 | Prüfen | Die Auslesung ist fehlgeschlagen; der Grund steht am Beleg. |
 | Gebucht | Festgeschrieben. |
@@ -565,7 +587,7 @@ Für die Auswertungen zählt die Verrechnung wie eine Zahlung, und zwar am Tag d
 
 ## Grenzen
 
-- Fremdwährung: Der Umsatzsteuer-Umrechnungskurs ist der des Belegmonats, auch wenn ein Leistungszeitraum erfasst ist (§ 16 Abs. 6 UStG nennt den Monat der Leistung).
+- Fremdwährung: Die Zahlung kennt Haben für den Kurs nicht. Wird vor der Leistung gezahlt, nennt § 16 Abs. 6 UStG den Monat der Zahlung; Haben nimmt den Monat der Leistung oder, wenn sie nach dem Belegdatum liegt, den Belegmonat. Liegt die Leistung nach dem Belegdatum und wird erst danach gezahlt, nimmt Haben ebenfalls den Belegmonat statt des Leistungsmonats. Beim innergemeinschaftlichen Erwerb gilt immer der Belegmonat. Siehe [Fremdwährung](belege-ausland.md#fremdwährung).
 - Nur die Steuersätze 19 %, 7 % und 0 %, je Satz eine Zeile.
 - Aufteilung auf mehrere Kategorien nur auf die festen Kategorien, nicht auf frei gewählte Sachkonten, und nur in Euro mit deutscher Umsatzsteuer oder § 13b (EU und Drittland): nicht mit innergemeinschaftlichem Erwerb, Privatanteil, Fremdwährung oder Anlagegut. Die Steuerbehandlung gilt für den ganzen Beleg, nicht je Zeile.
 - § 13b nur für sonstige Leistungen ausländischer Unternehmer (Kz 46/47 und 84/85), nicht für Bauleistungen, Gebäudereinigung, Gold oder Mobilfunkgeräte, und nicht bei Anlagegütern. Waren aus dem EU-Ausland sind ein [innergemeinschaftlicher Erwerb](belege-ausland.md#innergemeinschaftlicher-erwerb--1a-ustg); einen Beleg der Kategorie „Wareneinkauf (Handelsware)“ mit § 13b bucht Haben nicht.

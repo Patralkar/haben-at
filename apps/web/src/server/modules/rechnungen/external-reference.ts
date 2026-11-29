@@ -1,5 +1,5 @@
 import { discountFromColumns, formatExchangeRate, type UnitLabel } from "@haben/core";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { withActor } from "../../db/actor.ts";
 import { db, schema } from "../../db/index.ts";
@@ -42,6 +42,16 @@ export async function findInvoiceByReference(reference: ExternalReference): Prom
   return invoice ?? null;
 }
 
+/** Alle Quellen, aus denen schon Rechnungen kommen, für die Wahl beim Recht rechnungen:festschreiben (#1918) */
+export async function externalInvoiceSources(): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ source: schema.invoices.externalSource })
+    .from(schema.invoices)
+    .where(isNotNull(schema.invoices.externalSource))
+    .orderBy(asc(schema.invoices.externalSource));
+  return rows.flatMap((row) => (row.source ? [row.source] : []));
+}
+
 /**
  * Legt einen Entwurf mit externer Referenz an, oder liefert die Rechnung, die schon diese Referenz trägt (Entwurf oder
  * festgeschrieben, unverändert). `created` sagt, welcher Fall eingetreten ist.
@@ -78,6 +88,7 @@ export function draftInputOf(invoice: Invoice, lines: InvoiceLine[]): DraftInput
   return {
     contactId: invoice.contactId,
     contactPersonId: invoice.contactPersonId,
+    bankverbindungId: invoice.bankverbindungId,
     issueDate: invoice.issueDate,
     serviceFrom: invoice.serviceFrom,
     serviceTo: invoice.serviceTo,

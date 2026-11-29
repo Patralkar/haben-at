@@ -49,6 +49,8 @@ function InvoicePage() {
           companySkonto={data.companySkonto}
           mandates={data.mandates}
           contactPersons={data.contactPersons}
+          bankverbindungen={data.bankverbindungen}
+          standardIban={data.standardIban}
           articles={data.articles}
           units={data.units}
           textBlocks={data.textBlocks}
@@ -61,6 +63,7 @@ function InvoicePage() {
           attachments={<InvoiceAttachments ownerId={invoice.id} attachments={data.attachments} editable />}
           // Korrektur einer Schlussrechnung: Ihre Abzüge bleiben fest und außerhalb der Grundlage des Gesamtrabatts
           keptDeductions={keptDeductions(data, invoice)}
+          correctionBasis={data.correctionBasis}
         />
         <Leistungsnachweis data={data} />
       </>
@@ -79,6 +82,7 @@ function draftInitial(data: Detail, invoice: Detail["invoice"]): InvoiceEditorPr
   return {
     contactId: invoice.contactId,
     contactPersonId: invoice.contactPersonId,
+    bankverbindungId: invoice.bankverbindungId,
     issueDate: invoice.issueDate,
     serviceFrom: invoice.serviceFrom,
     serviceTo: invoice.serviceTo,

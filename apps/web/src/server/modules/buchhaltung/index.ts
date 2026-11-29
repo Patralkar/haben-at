@@ -22,8 +22,9 @@ export {
   withdrawalsForEuer,
 } from "./assets.ts";
 export { bookDepreciation } from "./assets-buchen.ts";
+export { assetWithdrawalsForMonth } from "./asset-entnahme.ts";
 export { assetImportStichtagProblem, insertImportedAssets, planAssetCandidates, planAssetImport } from "./asset-import.ts";
-export { accountName, knownAccounts, loadJournal, transitBalance } from "./journal.ts";
+export { accountName, buchungenZu, knownAccounts, loadJournal, transitBalance, type BuchungVerweis } from "./journal.ts";
 export {
   searchBuchhaltung,
   type AccountHit,

@@ -1,10 +1,10 @@
-import type { Bundesland } from "@haben/core";
-import { and, eq, inArray, min } from "drizzle-orm";
+import { fristUeberfaellig, periodKey, type Bundesland, type VatPeriod } from "@haben/core";
+import { and, eq, inArray } from "drizzle-orm";
 import { kleinunternehmerHistory, loadCompany } from "../stammdaten/index.ts";
 import { db, schema } from "../../db/index.ts";
 import { openAppealDeadlines } from "./postfach.ts";
 import { loadActiveCertificate } from "../elster/index.ts";
-import { loadDauerfrist, loadFrequencies } from "../umsatzsteuer/index.ts";
+import { ersterBuchungsmonat, loadDauerfrist, loadFrequencies } from "../umsatzsteuer/index.ts";
 import {
   type Kontext,
   erklaerungFristen,
@@ -41,11 +41,11 @@ const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:0
  * abgegeben und hier vermerkt ist.
  */
 export async function listFristen(today: string): Promise<Frist[]> {
-  const [company, certificate, appeals, [first], sentReturns, sentAnnual] = await Promise.all([
+  const [company, certificate, appeals, start, sentReturns, sentAnnual] = await Promise.all([
     loadCompany(),
     loadActiveCertificate(),
     openAppealDeadlines(today),
-    db.select({ date: min(schema.journalEntries.date) }).from(schema.journalEntries),
+    ersterBuchungsmonat(today),
     db.select({ year: schema.vatReturns.year, month: schema.vatReturns.month }).from(schema.vatReturns).where(eq(schema.vatReturns.status, "sent")),
     db
       .select({ form: schema.annualSubmissions.form, year: schema.annualSubmissions.year })
@@ -58,7 +58,7 @@ export async function listFristen(today: string): Promise<Frist[]> {
   const c: Kontext = {
     today,
     bis,
-    start: (first?.date ?? today).slice(0, 7),
+    start,
     bundesland: company.bundesland as Bundesland | null,
     company,
     relevant: (datum: string, offen: boolean) => (datum >= seit || offen) && datum <= bis,
@@ -100,6 +100,17 @@ export async function listFristen(today: string): Promise<Frist[]> {
   }
 
   return fristen.sort((a, b) => a.datum.localeCompare(b.datum) || a.titel.localeCompare(b.titel));
+}
+
+/**
+ * Überfällige Fristen für „Zu erledigen“ auf der Übersicht (#2103), wie auf der Seite Fristen (`fristUeberfaellig`), ohne
+ * die, für die die Übersicht eine eigene Aufgabe hat: die Voranmeldung des Zeitraums `zeitraum`, Einsprüche (Bescheid
+ * prüfen) und das Zertifikat
+ */
+export async function ueberfaelligeFristen(today: string, zeitraum: VatPeriod): Promise<Frist[]> {
+  return (await listFristen(today)).filter(
+    (f) => fristUeberfaellig(f, today) && f.id !== `ustva-${periodKey(zeitraum)}` && f.art !== "einspruch" && f.art !== "zertifikat",
+  );
 }
 
 const icsText = (value: string) =>

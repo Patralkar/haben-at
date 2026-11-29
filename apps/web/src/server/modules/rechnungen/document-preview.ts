@@ -1,6 +1,7 @@
 import {
   alternativeMain,
   computeInvoice,
+  correctionCalculation,
   DEFAULT_OPTIONS,
   discountSchema,
   ITEM_NUMBER_MAX,
@@ -21,6 +22,7 @@ import {
 import {
   asDraft,
   type Buyer,
+  type Seller,
   type InvoiceDocument,
   type Letterhead,
   pdfData,
@@ -38,7 +40,6 @@ import { z } from "zod";
 import { db } from "../../db/index.ts";
 import { UserError } from "../../errors.ts";
 import {
-  type Company,
   customLayoutFor,
   mitEingebautemLayout,
   customLayoutJob,
@@ -53,7 +54,7 @@ import {
   typstMeldung,
 } from "../stammdaten/index.ts";
 import { deductedRefs } from "./advance-deductions.ts";
-import { buyerFrom, sellerFrom } from "./invoice-document.ts";
+import { buyerFrom, draftSeller } from "./invoice-document.ts";
 import { directDebitFor } from "./lastschrift.ts";
 import { documentReferences, referenceColumns, referenceFieldsSchema } from "./order-references.ts";
 import { quoteCalculation } from "./quotes.ts";
@@ -84,6 +85,8 @@ export const documentPreviewSchema = z.object({
   contactId: z.uuid().nullable(),
   /** Ansprechpartner des Kunden (#424), für die Zeile „z. Hd.“ in der Vorschau */
   contactPersonId: z.uuid().nullable().default(null),
+  /** Gewähltes Zahlungskonto (#1887); null = Standard aus den Firmendaten */
+  bankverbindungId: z.uuid().nullable().default(null),
   ...referenceFieldsSchema,
   lines: z
     .array(
@@ -118,6 +121,12 @@ export const documentPreviewSchema = z.object({
   language: z.enum(["de", "en"]),
   variant: z.enum(["abschlag", "schluss"]).nullable(),
   corrects: z.object({ number: z.string().nullable(), issueDate: z.string() }).nullable(),
+  /** Korrektur: Gesamtstand je Satz von Rechnung und festgeschriebenen Korrekturen, wie im Editor (#2079) */
+  correctionBasis: z
+    .array(z.object({ rate: inBasisPoints(z.number().int()), base: inCents(z.number().int()), tax: inCents(z.number().int()) }))
+    .max(10)
+    .nullable()
+    .default(null),
   currency: z.string().max(3),
   // Beim Tippen lässt der Editor auch Fristen über 120 Tage durch; solche Stufen fehlen auf dem Blatt, wie das Speichern sie ablehnt
   skonto: z
@@ -159,14 +168,17 @@ async function previewBuyer(contactId: string | null, contactPersonId: string | 
 
 function invoiceDocument(
   input: Input,
-  company: Company,
+  seller: Seller,
   buyer: Buyer,
   letterhead: Letterhead,
   directDebit: InvoiceDocument["directDebit"],
   deducted: NonNullable<InvoiceDocument["deducted"]>,
 ): InvoiceDocument {
   if (input.kind === "angebot") throw new DocumentPreviewError("Ein Angebot ist keine Rechnung.");
-  const { lineNets, totals } = computeInvoice(input.lines, input.priceMode, input.discount);
+  const own = computeInvoice(input.lines, input.priceMode, input.discount);
+  // Eine Korrektur rechnet ihre Steuer aus dem Gesamtstand wie beim Speichern und Festschreiben (#2079)
+  const { lineNets, totals } =
+    input.kind === "korrektur" && input.correctionBasis ? correctionCalculation(own, input.lines, input.priceMode, input.correctionBasis) : own;
   const treatment = input.taxTreatment;
   const { exemptionReason } = outgoingTaxColumns(input);
   return {
@@ -181,7 +193,7 @@ function invoiceDocument(
     ...(input.serviceFrom ? { serviceFrom: input.serviceFrom } : {}),
     ...(input.serviceTo ? { serviceTo: input.serviceTo } : {}),
     currency: input.currency,
-    seller: sellerFrom(company),
+    seller,
     buyer,
     lines: input.lines.map((line, index) => ({
       position: index + 1,
@@ -215,7 +227,7 @@ function invoiceDocument(
   };
 }
 
-function quoteDocument(input: Input, company: Company, buyer: Buyer, letterhead: Letterhead): QuoteDocument {
+function quoteDocument(input: Input, seller: Seller, buyer: Buyer, letterhead: Letterhead): QuoteDocument {
   const { exemptionReason } = outgoingTaxColumns(input);
   const lines = input.lines.map((line, index) => ({ ...line, position: index + 1 }));
   const calc = quoteCalculation(lines, input.priceMode, input.discount);
@@ -227,7 +239,7 @@ function quoteDocument(input: Input, company: Company, buyer: Buyer, letterhead:
     validUntil: input.validUntil || input.issueDate,
     ...(input.serviceFrom ? { serviceFrom: input.serviceFrom } : {}),
     ...(input.serviceTo ? { serviceTo: input.serviceTo } : {}),
-    seller: sellerFrom(company),
+    seller,
     buyer,
     lines: lines.map((line, index) => ({
       position: line.position,
@@ -275,13 +287,17 @@ export async function documentPreview(input: Input): Promise<DocumentPreview> {
     company,
     db,
   );
+  const seller = await draftSeller(db, company, {
+    bankverbindungId: input.bankverbindungId,
+    paymentMethod: input.sepaMandateId ? "lastschrift" : "ueberweisung",
+  });
   // Abgezogene Abschlagsrechnungen wie im Entwurfs-PDF, mit ihrem Anteil nach § 35a EStG (#1667); nur IDs, die es geben kann
   const deducted = input.kind === "rechnung" ? await deductedRefs(input.lines.filter((line) => z.uuid().safeParse(line.deductionOf).success)) : [];
   const t = texts(input.language, input.currency);
   const data =
     input.kind === "angebot"
-      ? quotePdfData(angebotMitPlatzhaltern(quoteDocument(input, company, buyer, letterhead)))
-      : pdfData(rechnungMitPlatzhaltern(invoiceDocument(input, company, buyer, letterhead, directDebit, deducted)));
+      ? quotePdfData(angebotMitPlatzhaltern(quoteDocument(input, seller, buyer, letterhead), company))
+      : pdfData(rechnungMitPlatzhaltern(invoiceDocument(input, seller, buyer, letterhead, directDebit, deducted), company));
   const { draft: _noMark, ...sheet } = asDraft(data, t);
   return renderPreview(
     input.kind === "angebot" ? "angebot" : "rechnung",
