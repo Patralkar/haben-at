@@ -1,4 +1,4 @@
-import { ACCENT_PATTERN, DUNNING_LEVELS, inCents, MINDESTBESTAND_MAX, numberFormatError, planTemplateSchema } from "@haben/core";
+import { ACCENT_PATTERN, DUNNING_LEVELS, inCents, MINDESTBESTAND_MAX, numberFormatError, PLAN_TEMPLATES_MAX, planTemplateSchema } from "@haben/core";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { BEREICH_IDS } from "../../../lib/bereiche.ts";
@@ -9,7 +9,7 @@ import { bankverbindungSchema } from "./bankverbindungen.ts";
 import { setEinrichtung } from "./company.ts";
 import { contactPersonInputSchema, insertContactPerson } from "./contact-persons.ts";
 import { contactSchema, insertContact } from "./contacts.ts";
-import { PLAN_TEMPLATES_MAX, planTemplatesProblem } from "./plan-templates.ts";
+import { planTemplatesProblem } from "./plan-templates.ts";
 import { taxpayerSchema } from "./taxpayer.ts";
 import { insertTextBlock, mahnstufeStandard, standardTexte, textBlockInputSchema } from "./text-blocks.ts";
 import { insertUnit } from "./units.ts";
@@ -42,6 +42,8 @@ const firmaZusatzSchema = z.object({
   archiveSearch: z.boolean(),
   // Fehlt in Dateien von vor #1381
   mindestbestand: inCents(z.number().int().min(0).max(MINDESTBESTAND_MAX)).nullable().optional(),
+  // Fehlt in Dateien vor Version 11
+  liquiditaetLohn: z.boolean().nullable().optional(),
 });
 
 /** Was zu den Firmendaten gehört, aber eigene Formulare hat: persönliche Angaben, Zahlungspläne, Kundennummern, Zeichen */
@@ -63,6 +65,7 @@ export async function firmaErgaenzen(tx: Tx, company: unknown): Promise<void> {
       navLogo: firma.navLogo,
       archiveSearch: firma.archiveSearch,
       mindestbestand: firma.mindestbestand ?? null,
+      liquiditaetLohn: firma.liquiditaetLohn ?? null,
       updatedAt: new Date(),
     })
     .where(eq(schema.company.id, 1));

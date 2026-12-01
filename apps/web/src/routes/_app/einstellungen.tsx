@@ -15,7 +15,6 @@ import { InboxCard } from "../../components/InboxCard.tsx";
 import { IntegrityCard } from "../../components/IntegrityCard.tsx";
 import { DatabaseAccessCard } from "../../components/DatabaseAccessCard.tsx";
 import { LatestVersionCard } from "../../components/LatestVersionCard.tsx";
-import { VersionsCard } from "../../components/VersionsCard.tsx";
 import { ProcedureDocCard } from "../../components/ProcedureDocCard.tsx";
 import { AccentColorCard } from "../../components/AccentColorCard.tsx";
 import { LetterheadBackgroundCard, LetterheadOptionsCard } from "../../components/GestaltungCards.tsx";
@@ -33,8 +32,10 @@ import { EigeneSeitenCard } from "../../components/EigeneSeitenCard.tsx";
 import { OwnAccountsCard } from "../../components/OwnAccountsCard.tsx";
 import { McpCard } from "../../components/McpCard.tsx";
 import { ExtractionCard } from "../../components/ExtractionCard.tsx";
+import { ExtractionKeyForm } from "../../components/ExtractionKeyForm.tsx";
 import { ExtractionLimitsCard } from "../../components/ExtractionLimitsCard.tsx";
 import { PasskeysCard } from "../../components/PasskeysCard.tsx";
+import { TwoFactorCard } from "../../components/TwoFactorCard.tsx";
 import { PasswordCard } from "../../components/PasswordCard.tsx";
 import { SsoZugaengeCard } from "../../components/SsoZugaengeCard.tsx";
 import { ZugaengeCard } from "../../components/ZugaengeCard.tsx";
@@ -226,7 +227,12 @@ function SettingsPage() {
             </>
           )}
           {bereich === "persoenlich" && <TaxpayerForm />}
-          {bereich === "bereiche" && <BereicheCard ausgeblendet={ausgeblendet} />}
+          {bereich === "bereiche" && (
+            <>
+              <BereicheCard ausgeblendet={ausgeblendet} />
+              <ArchiveSearchCard enabled={company.archiveSearch} />
+            </>
+          )}
           {bereich === "rechnungen" && (
             <>
               <NumberingCard numbering={numbering.invoice} />
@@ -283,6 +289,7 @@ function SettingsPage() {
           {bereich === "sicherheit" && zugaenge.mode === "lokal" && (
             <>
               <PasskeysCard />
+              <TwoFactorCard />
               <PasswordCard />
               <ZugaengeCard data={zugaenge} />
             </>
@@ -290,7 +297,9 @@ function SettingsPage() {
           {bereich === "ki" && (
             <>
               <McpCard data={mcp} />
-              <ExtractionCard settings={extraction} />
+              <ExtractionCard settings={extraction}>
+                <ExtractionKeyForm stored={extraction.source === "einstellungen"} />
+              </ExtractionCard>
               {extraction.provider !== null && <ExtractionLimitsCard limits={extraction.limits} />}
             </>
           )}
@@ -304,13 +313,23 @@ function SettingsPage() {
               <SettingsExportCard />
               <DatevCard years={exportYears} numbers={datev} />
               <ArchiveTargetCard data={ablage} />
+              {/* Bis #2116 stand das hier; ältere Prüfwert-Mails verlinken weiter ?bereich=export */}
+              <p className="small muted" style={{ margin: 0 }}>
+                Änderungsprotokoll, Backup, Version, Datenbankzugriff und Verfahrensdokumentation stehen unter{" "}
+                <Link to="/einstellungen" search={{ bereich: "betrieb" }}>
+                  Prüfung und Betrieb
+                </Link>
+                .
+              </p>
+            </>
+          )}
+          {bereich === "betrieb" && (
+            <>
               <IntegrityCard head={chainHead} />
-              <LatestVersionCard />
-              <VersionsCard versions={appVersions} />
-              <DatabaseAccessCard access={databaseAccess} />
               <BackupCard status={backup} />
+              <LatestVersionCard versions={appVersions} />
+              <DatabaseAccessCard access={databaseAccess} />
               <ProcedureDocCard />
-              <ArchiveSearchCard enabled={company.archiveSearch} />
             </>
           )}
         </div>

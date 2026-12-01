@@ -980,12 +980,16 @@ test("Beleg auf mehrere Kategorien aufteilen: Zeilen hinzufügen und entfernen, 
   // Erste Zeile mit der bisherigen Kategorie und dem ganzen Netto, dazu eine leere
   await expect(split.getByLabel("Kategorie")).toHaveCount(2);
   await expect(split.getByLabel("Kategorie").first()).toHaveValue(kategorieName("wareneinkauf"));
+  // Eine Aufteilung braucht zwei Zeilen: „Entfernen“ fehlt an beiden und erscheint mit der dritten (#2199)
+  const zeileEntfernen = split.getByRole("button", { name: /^Zeile \d+ der Aufteilung entfernen$/ });
+  await expect(zeileEntfernen).toHaveCount(0);
   await split.getByRole("textbox", { name: "Netto", exact: true }).first().fill("100,00");
   await waehleKategorie(split.getByLabel("Kategorie").nth(1), "software");
   await split.getByRole("textbox", { name: "Netto", exact: true }).nth(1).fill("50,00");
   await expect(split.getByText("19 %: Zeilen 150,00 € von 170,00 € netto · noch 20,00 € zu verteilen")).toBeVisible();
   // Ohne Kategorie speichert „Speichern“ nicht, sondern sagt an der Zeile, was fehlt (DESIGN.md, Gesperrte Knöpfe)
   await split.getByRole("button", { name: "+ Zeile" }).click();
+  await expect(zeileEntfernen).toHaveCount(3);
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(split.getByLabel("Kategorie").nth(2)).toBeFocused();
   await expect(split.getByLabel("Kategorie").nth(2)).toHaveAccessibleDescription("Wähle die Kategorie.");
@@ -1144,6 +1148,54 @@ test("Beleg am Handy: Beträge sind auch mit 16 px Schrift ganz zu lesen", async
   await context.close();
 });
 
+// Breit wird der Belegeditor kompakter; Kontrollkästchen schrumpfen dabei nur mit Maus, das Tablet quer behält 44px (#2111)
+test("Beleg am Tablet quer: Kontrollkästchen bleiben 44px hoch, mit Maus 28px", async ({ browser }) => {
+  const storageState = await page.context().storageState();
+  const viewport = { width: 1366, height: 1024 };
+  const tablet = await browser.newContext({ storageState, viewport, hasTouch: true });
+  const maus = await browser.newContext({ storageState, viewport });
+  const seite = await tablet.newPage();
+  try {
+    await seite.goto("/belege");
+    await seite.waitForLoadState("networkidle");
+    await seite
+      .locator("input[type=file][multiple]")
+      .setInputFiles([{ name: "tablet-kaestchen.jpg", mimeType: "image/jpeg", buffer: await receiptJpeg(browser, "Bürohaus Nord GmbH") }]);
+    await expect(seite.getByText("tablet-kaestchen.jpg: abgelegt.")).toBeVisible();
+    await seite
+      .getByRole("link", { name: /tablet-kaestchen\.jpg/ })
+      .first()
+      .click();
+    await seite.waitForURL(/belege\/[0-9a-f-]{36}$/);
+    await seite.waitForLoadState("networkidle");
+    const hoehen = (p: Page) =>
+      p
+        .locator(".doc-editor label.checkbox")
+        .evaluateAll((zeilen) => zeilen.filter((z) => z.getClientRects().length > 0).map((z) => z.getBoundingClientRect().height));
+
+    expect(await seite.evaluate(() => matchMedia("(pointer: coarse)").matches), "Touch-Gerät").toBe(true);
+    await expect(seite.locator(".doc-editor label.checkbox").first()).toBeVisible();
+    const touch = await hoehen(seite);
+    expect(touch.length).toBeGreaterThan(0);
+    expect(Math.min(...touch)).toBeGreaterThanOrEqual(44);
+
+    const mitMaus = await maus.newPage();
+    await mitMaus.goto(seite.url());
+    await mitMaus.waitForLoadState("networkidle");
+    await expect(mitMaus.locator(".doc-editor label.checkbox").first()).toBeVisible();
+    expect(Math.max(...(await hoehen(mitMaus)))).toBeLessThan(44);
+  } finally {
+    // Nicht buchen: Die folgenden Tests zählen die Belege und Auswertungen; auch nach einem Fehler weg damit
+    if (/belege\/[0-9a-f-]{36}$/.test(seite.url())) {
+      await seite.getByRole("button", { name: "Löschen", exact: true }).click();
+      await bestaetigen(seite, "Beleg löschen");
+      await seite.waitForURL(/\/belege$/);
+    }
+    await tablet.close();
+    await maus.close();
+  }
+});
+
 test("Lieferant im Kontaktverzeichnis und im Beleg auswählen", async ({ browser }) => {
   await go("/kontakte/neu");
   await page.getByLabel("Name oder Firma").fill("Hetzner Online GmbH");
@@ -1201,7 +1253,7 @@ test("Lieferant im Kontaktverzeichnis und im Beleg auswählen", async ({ browser
   await dialog.getByLabel("Name oder Firma").fill("Druckerei Süd GmbH");
   await dialog.getByLabel("USt-IdNr.").fill("");
   await expect(dialog.getByRole("status")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await dialog.getByRole("button", { name: "Lieferanten anlegen" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByLabel("Lieferant", { exact: true })).toHaveValue("Druckerei Süd GmbH");
   await expect(page.getByLabel("Lieferant", { exact: true })).toHaveAccessibleDescription("Aus den Kontakten gewählt.");
@@ -1255,7 +1307,7 @@ test("Beleg prüfen: Lieferant im Dialog anlegen speichert den Beleg nicht mit (
     await neuenLieferantenOeffnen(page);
     await expect(dialog.getByLabel("Name oder Firma")).toHaveValue("Kopierwerk Nord GmbH");
     const aufrufe = serverAufrufe(page);
-    await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+    await dialog.getByRole("button", { name: "Lieferanten anlegen" }).click();
     await expect(dialog).toBeHidden();
     await aufrufe.fertig();
     // Der neue Kontakt steht im Feld, die Änderung bleibt ungespeichert: Das Absenden im Dialog erreicht das Belegformular nicht
@@ -1321,7 +1373,7 @@ test("Dauerbeleg: Lieferanten suchen und direkt anlegen, ohne die Eingaben zu ve
   await dialog.getByLabel("USt-IdNr.").fill("");
   await expect(dialog.getByRole("status")).toHaveCount(0);
   await dialog.getByLabel("Ort").fill("Köln");
-  await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await dialog.getByRole("button", { name: "Lieferanten anlegen" }).click();
   await expect(dialog).toBeHidden();
   await expect(kontakte).toHaveValue("Neufirma Süd · Köln");
   await expect(page.getByLabel("Lieferant", { exact: true })).toHaveValue("Neufirma Süd");
@@ -1387,15 +1439,23 @@ test("Eigene Konten: anlegen, am Beleg und in der Aufteilung wählen, buchen, ar
   const karte = page.getByRole("region", { name: "Eigene Konten", exact: true });
   const neu = karte.getByRole("form", { name: "Neues Konto" });
   await expect(karte).toContainText("Noch keine eigenen Konten.");
-  // Dieselbe Regel wie im Server: eine Nummer, die Haben schon belegt, wird vor dem Anlegen abgelehnt
+  // Der Knopf ist nicht gesperrt: Ein Druck ohne Angaben nennt die Fehler an den Feldern, der Fokus steht im ersten (#2110)
+  const anlegen = neu.getByRole("button", { name: "Konto anlegen" });
+  await anlegen.click();
+  await expect(neu.getByLabel("Elternkategorie")).toBeFocused();
+  await expect(neu.getByLabel("Elternkategorie")).toHaveAccessibleDescription(/Wähle die Elternkategorie\./);
+  await expect(neu.getByLabel("Kontonummer")).toHaveAccessibleDescription(/vier Ziffern/);
+  await expect(neu.getByLabel("Name", { exact: true })).toHaveAccessibleDescription(/Der Name fehlt/);
+  // Dieselbe Regel wie im Server: eine Nummer, die Haben schon belegt, wird vor dem Anlegen abgelehnt, am Feld der Nummer
   await neu.getByLabel("Elternkategorie").selectOption("software");
   await neu.getByLabel("Kontonummer").fill("4964");
   await neu.getByLabel("Name", { exact: true }).fill("Software: Entwicklung");
-  await expect(neu).toContainText("in Haben schon belegt");
-  await expect(neu.getByRole("button", { name: "Konto anlegen" })).toBeDisabled();
+  await anlegen.click();
+  await expect(neu.getByLabel("Kontonummer")).toBeFocused();
+  await expect(neu.getByLabel("Kontonummer")).toHaveAccessibleDescription(/in Haben schon belegt/);
   await neu.getByLabel("Kontonummer").fill("4999");
-  await expect(neu.getByRole("button", { name: "Konto anlegen" })).toBeEnabled();
-  await neu.getByRole("button", { name: "Konto anlegen" }).click();
+  await expect(neu).not.toContainText("in Haben schon belegt");
+  await anlegen.click();
   await expect(page.getByText("Konto 4999 angelegt.")).toBeVisible();
   const liste = karte.getByRole("group", { name: "Eigene Konten der Firma" });
   await expect(liste).toContainText("4999");
@@ -1499,6 +1559,78 @@ test("Leistungszeitraum: zwei Felder am Beleg, gespeichert und wieder angezeigt 
   await weitereAngabenOeffnen(page);
   await expect(page.getByLabel("Leistung von")).toHaveValue(day(-24));
   await expect(page.getByLabel("Leistung bis")).toHaveValue(day(-9));
+});
+
+/**
+ * Letzter Tag des zweiten Monatsabschnitts ab `von` (§ 188 Abs. 2 und 3 BGB, wie teilleistungsmonate in @haben/core):
+ * Teilleistungen je Monat gehen nur mit ganzen Abschnitten.
+ */
+function zweiMonateAb(von: string): string {
+  const [jahr, monat, tag] = von.split("-").map(Number) as [number, number, number];
+  const ziel = monat + 1; // Monatsindex ab 0: zwei Monate nach `von`
+  const letzter = new Date(Date.UTC(jahr, ziel + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(jahr, ziel, tag > letzter ? letzter : tag - 1)).toISOString().slice(0, 10);
+}
+
+test("Teilleistungen je Monat: Häkchen nur bei § 13b mit EU-Leistung über mehrere Monate, gespeichert, nach dem Buchen gesperrt (#2182)", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  await go("/belege");
+  await page
+    .locator("input[type=file][multiple]")
+    .setInputFiles([{ name: "abo-monate.jpg", mimeType: "image/jpeg", buffer: await receiptJpeg(browser, "Abo Cloud Ltd") }]);
+  await expect(page.getByText("abo-monate.jpg: abgelegt.")).toBeVisible();
+  await page
+    .getByRole("link", { name: /abo-monate\.jpg/ })
+    .first()
+    .click();
+  await page.waitForURL(/belege\/[0-9a-f-]{36}$/);
+  const belegdatum = page.getByLabel("Belegdatum");
+  await belegdatum.waitFor({ state: "visible", timeout: 30_000 });
+
+  await page.getByLabel("Lieferant", { exact: true }).fill("Abo Cloud Ltd");
+  await belegdatum.fill(day(-9));
+  await waehleKategorie(page.getByLabel("Kategorie"), "software");
+  await page.getByLabel("Netto", { exact: true }).fill("300,00");
+  await weitereAngabenOeffnen(page);
+  // Zwei ganze Monatsabschnitte: Die Teilleistungen enden in verschiedenen Monaten
+  await page.getByLabel("Leistung von").fill(day(-80));
+  await page.getByLabel("Leistung bis").fill(zweiMonateAb(day(-80)));
+  const haekchen = page.getByRole("checkbox", { name: /^Teilleistungen je Monat/ });
+  const schuldner = page.getByRole("combobox", { name: /^Wer schuldet die Umsatzsteuer/ });
+  // Ohne § 13b, beim Drittland und mit einem Zeitraum in nur einem Monat ändert es nichts und fehlt
+  await expect(haekchen).toHaveCount(0);
+  await schuldner.selectOption("eu");
+  await expect(haekchen).toBeVisible();
+  await expect(haekchen).not.toBeChecked();
+  await expect(haekchen).toHaveAccessibleDescription(/verteilt Netto und Steuer gleichmäßig/);
+  await schuldner.selectOption("drittland");
+  await expect(haekchen).toHaveCount(0);
+  await schuldner.selectOption("eu");
+  await page.getByLabel("Leistung von").fill(day(-20));
+  await expect(haekchen).toHaveCount(0);
+  await page.getByLabel("Leistung von").fill(day(-80));
+  await haekchen.check();
+  await expect(page.locator("details.weitere-angaben > summary")).toContainText("je Monat");
+
+  const speichern = serverAufrufe(page);
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await speichern.fertig();
+  await page.reload();
+  await belegdatum.waitFor({ state: "visible", timeout: 30_000 });
+  await expect(page.locator("details.weitere-angaben > summary")).toContainText("je Monat");
+  await weitereAngabenOeffnen(page);
+  await expect(haekchen).toBeChecked();
+
+  // Gebucht: gesperrt wie die übrigen Felder; auf dem Beleg bleiben
+  await page.getByLabel("Nach dem Buchen zum nächsten offenen Beleg").uncheck();
+  await page.getByRole("button", { name: "Bestätigen und buchen" }).click();
+  await bestaetigen(page, "Buchen");
+  await expect(page.getByText(/Gebucht .*festgeschrieben/)).toBeVisible();
+  await weitereAngabenOeffnen(page);
+  await expect(haekchen).toBeChecked();
+  await expect(haekchen).toBeDisabled();
 });
 
 test("Beleg prüfen: Seltenes ist eingeklappt, zeigt Gesetztes in der Überschrift und klappt bei einem Fehler auf (#1253)", async ({ browser }) => {

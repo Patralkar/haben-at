@@ -6,7 +6,6 @@ import {
   EXPENSE_CATEGORIES,
   inputTaxCode,
   istPrivatentnahme,
-  ownerAccount,
   PRIVATENTNAHME,
   REVERSE_CHARGE_IN,
   side,
@@ -18,6 +17,7 @@ import {
   type TaxCode,
   vatRate,
 } from "./posting.ts";
+import { gegenkonto } from "./document-posting.ts";
 import { distribute } from "./rabatt.ts";
 import { privatZulaessig, type Rechtsform } from "./rechtsform.ts";
 import { abziehbareSteuer, buchungsAnteil } from "./vorsteuerabzug.ts";
@@ -155,14 +155,23 @@ export function satzIssues(lines: readonly AllocatedSplitLine[], amounts: readon
   return issues;
 }
 
+/** Eine Position zum Abspalten: `parentId` ist an einem Privatanteil der Platz (ab 1) seiner Ausgangsposition */
+export interface AbspaltbarePosition extends DocumentSplitLine {
+  parentId?: number | null;
+}
+
 /**
- * Teilt eine Zeile einmalig in den betrieblichen Teil und die Privatentnahme (#1975), nach der Regel für den
- * Privatanteil (belegAnteile): der private Teil kaufmännisch gerundet, der betriebliche der Rest. Danach sind es zwei
- * gewöhnliche Zeilen; gespeichert wird kein Prozentsatz und kein Verweis. Wer korrigieren will, löscht die Entnahme,
- * stellt den Betrag richtig und spaltet neu ab. Das eigene Konto bleibt am betrieblichen Teil.
+ * Spaltet von der Position auf `platz` (ab 1) einmalig den Privatanteil ab (#1975), nach der Regel für den Privatanteil
+ * (belegAnteile): der private Teil kaufmännisch gerundet, der betriebliche der Rest. Die Entnahme steht direkt hinter
+ * ihrer Position und verweist auf sie (`parentId`); spätere Verweise rücken mit. Gespeichert wird so der Betrag,
+ * kein Prozentsatz; den rechnet die Ansicht aus Anteil / (Position + Anteil). Wer korrigieren will, löscht den Anteil,
+ * stellt den Betrag richtig und spaltet neu ab. Das eigene Konto bleibt an der Position.
  */
-export function privatanteilAbspalten(line: DocumentSplitLine, prozent: Prozent): { betrieblich: DocumentSplitLine; privat: DocumentSplitLine } {
+export function privatanteilAbspalten(positionen: readonly AbspaltbarePosition[], platz: number, prozent: Prozent): AbspaltbarePosition[] {
+  const line = Number.isInteger(platz) ? positionen[platz - 1] : undefined;
+  if (!line) throw new RangeError(`Position ${platz} gibt es auf diesem Beleg nicht`);
   if (istEntnahmezeile(line)) throw new RangeError("Von einer Privatentnahme lässt sich kein Anteil abspalten");
+  if (positionen.some((p) => p.parentId === platz)) throw new RangeError(`Position ${platz} hat schon einen Privatanteil; ändere ihn dort`);
   if (!Number.isInteger(prozent) || prozent <= 0 || prozent >= 100)
     throw new RangeError("Der Privatanteil muss ein ganzer Prozentsatz über 0 und unter 100 sein");
   const { business, private: privat } = belegAnteile(line.net, prozent);
@@ -170,11 +179,15 @@ export function privatanteilAbspalten(line: DocumentSplitLine, prozent: Prozent)
   if (privat === 0 || business === 0) {
     throw new RangeError(`${prozent} % von ${formatEuro(line.net)} ergeben gerundet eine Zeile mit 0 Cent; dafür lässt sich nichts abspalten`);
   }
-  const { account: _konto, ...ohneKonto } = line;
-  return {
-    betrieblich: { ...line, net: business },
-    privat: { ...ohneKonto, category: PRIVATENTNAHME, net: privat },
-  };
+  const { account: _konto, parentId: _von, ...ohneKonto } = line;
+  const nachher = (p: AbspaltbarePosition): AbspaltbarePosition =>
+    p.parentId !== undefined && p.parentId !== null && p.parentId > platz ? { ...p, parentId: p.parentId + 1 } : p;
+  return [
+    ...positionen.slice(0, platz - 1).map(nachher),
+    { ...line, net: business },
+    { ...ohneKonto, category: PRIVATENTNAHME, net: privat, parentId: platz },
+    ...positionen.slice(platz).map(nachher),
+  ];
 }
 
 /**
@@ -200,7 +213,7 @@ export function documentSplitPosting(
   reverseCharge: ReverseChargeIn | null = null,
   /** Gutschrift erstattet bereits Bezahltes (#786): Vorsteuerminderung erst mit dem Ausgleich, bis dahin Zwischenkonto */
   erstattetBezahltes = false,
-  /** Leistung beim Buchen noch nicht ausgeführt (#693): Vorsteuer auf das Zwischenkonto bis zur Freigabe oder Zahlung */
+  /** Leistung beim Buchen noch nicht ausgeführt (#693, bei § 13b Abs. 1 #2181): Steuer auf die Parkkonten bis zur Freigabe oder Zahlung */
   vorsteuerNochNichtAbziehbar = false,
 ): PostingLine[] {
   const accounts = ACCOUNTS[kontenrahmen];
@@ -212,16 +225,19 @@ export function documentSplitPosting(
     if (totals.gross >= 0) throw new RangeError("„Erstattet bereits Bezahltes“ gibt es nur an einer Gutschrift, also an einem negativen Beleg");
     if (reverseCharge) throw new RangeError("„Erstattet bereits Bezahltes“ gibt es nicht bei § 13b oder innergemeinschaftlichem Erwerb");
   }
-  if (vorsteuerNochNichtAbziehbar && reverseCharge)
-    throw new RangeError("Noch nicht abziehbare Vorsteuer gibt es nicht bei § 13b; er hat seinen eigenen Zeitpunkt");
+  if (vorsteuerNochNichtAbziehbar && reverseCharge && reverseCharge !== "eu")
+    throw new RangeError("Noch nicht abziehbare Vorsteuer gibt es nicht bei § 13b aus dem Drittland; er hat seinen eigenen Zeitpunkt");
   const parken = erstattetBezahltes || vorsteuerNochNichtAbziehbar;
   if (reverseCharge && !(reverseCharge in REVERSE_CHARGE_IN)) throw new RangeError(`${reverseCharge} mit Aufteilung wird nicht unterstützt`);
   const rcCode = reverseCharge ? REVERSE_CHARGE_IN[reverseCharge].code : null;
+  // § 13b geparkt bis zur Ausführung (#2181): die Zeilen ohne Steuerschlüssel wie in documentPosting, die Bemessungsgrundlage
+  // trägt erst die Umbuchung
+  const zeilenCode = parken ? null : rcCode;
   if (rcCode && totals.taxes.some((t) => t.rate !== 1900 && t.rate !== 700)) throw new RangeError("§ 13b: Steuersatz muss 19 % oder 7 % sein");
-  const expenses = new Map<string, { account: string; amount: Cents; code: TaxCode }>();
+  const expenses = new Map<string, { account: string; amount: Cents; code: TaxCode | null }>();
   // Der nicht abziehbare Anteil (§ 15 Abs. 4 UStG) bleibt eine eigene Zeile: Zusammen mit einer Position zu 0 % oder einem
   // Satz ohne Abzug auf demselben Konto (beide auch keineVSt) erkennte die Verprobung den Teilabzug sonst nicht (#1230)
-  const add = (account: string, code: TaxCode, amount: Cents, nichtAbziehbar = false) => {
+  const add = (account: string, code: TaxCode | null, amount: Cents, nichtAbziehbar = false) => {
     const key = `${account}|${code}|${nichtAbziehbar}`;
     const seen = expenses.get(key);
     if (seen) seen.amount += amount;
@@ -256,18 +272,18 @@ export function documentSplitPosting(
       // Ohne § 13b steht sie brutto ohne Steuerschlüssel wie in documentPosting: Mit keineVSt hielte die Verprobung sie
       // für nicht abziehbare Vorsteuer und übersähe eine fehlende Vorsteuerbuchung (ust-verprobung.ts)
       if (rcCode) {
-        add(accounts.privatentnahmen, rcCode, line.net);
+        add(accounts.privatentnahmen, zeilenCode, line.net);
         entnahmeOhneSchluessel += line.tax;
       } else entnahmeOhneSchluessel += line.net + line.tax;
       continue;
     }
     if (anteil > 0) {
-      add(account, rcCode ?? inputTaxCode(line.taxRate), line.net);
+      add(account, rcCode ? zeilenCode : inputTaxCode(line.taxRate), line.net);
       add(account, "keineVSt", line.tax - tax, true);
     } else if (rcCode) {
       // § 13b ohne Vorsteuerabzug: Netto mit dem Steuerschlüssel, die Steuer als Aufwand daneben, damit das Journal die
       // Bemessungsgrundlage trägt (#542)
-      add(account, rcCode, line.net);
+      add(account, zeilenCode, line.net);
       add(account, "keineVSt", line.tax);
     } else add(account, "keineVSt", line.net + line.tax);
   }
@@ -280,14 +296,13 @@ export function documentSplitPosting(
     if (tax === 0) continue;
     const satz = vatRate(rate);
     if (rcCode) {
-      if (abzugsfaehig !== 0) result.push(side(accounts.vorsteuerRc, abzugsfaehig, true, "VSt13b"));
-      result.push(side(accounts.ustRc, tax, false, rcCode));
+      if (abzugsfaehig !== 0) result.push(side(parken ? accounts.vorsteuerNochNichtAbziehbar : accounts.vorsteuerRc, abzugsfaehig, true, "VSt13b"));
+      result.push(side(parken ? accounts.ustRcNochNichtEntstanden : accounts.ustRc, tax, false, rcCode));
     } else if (abzugsfaehig !== 0) {
       const konto = parken ? accounts.vorsteuerNochNichtAbziehbar : accounts.vorsteuer[satz];
       result.push(side(konto, abzugsfaehig, true, inputTaxCode(satz)));
     }
   }
-  const counter = payment === "privat" ? ownerAccount(kontenrahmen, rechtsform, "einlage") : payment === "kasse" ? accounts.kasse : accounts.verbindlichkeiten;
-  result.push(side(counter, totals.gross, false, null));
+  result.push(side(gegenkonto(payment, kontenrahmen, rechtsform), totals.gross, false, null));
   return result.filter((line) => line.debit !== 0 || line.credit !== 0);
 }

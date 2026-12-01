@@ -13,7 +13,6 @@ import { useSubmitCheck } from "../../../lib/use-submit-check.ts";
 import { getAnnualReturns, saveIncomeTaxInputs } from "../../../server/functions/annual.ts";
 import styles from "../../../styles/auswertungen.css?url";
 import { ScrollTable } from "../../../components/ScrollTable.tsx";
-import { Field } from "../../../components/Field.tsx";
 import { Block } from "../../../components/jahreserklaerung/Block.tsx";
 import { ErklaerteZeilen } from "../../../components/jahreserklaerung/ErklaerteZeilen.tsx";
 import { Amount, ErsatzBlock, EstFehler, KinderBlock, VorsorgeBlock, centsText, sumOf, sumText } from "../../../components/jahreserklaerung/EstAngaben.tsx";
@@ -22,8 +21,9 @@ import { Reihenfolge, SentPill } from "../../../components/jahreserklaerung/Reih
 import { Row } from "../../../components/jahreserklaerung/Row.tsx";
 import type { Data } from "../../../components/jahreserklaerung/typen.ts";
 import { SubmitPanel } from "./-jahr-senden.tsx";
-import { EuerSection, History, Issues, UstSection } from "./-jahr-teile.tsx";
-import { useFokusUeberWechsel } from "../../../lib/use-fokus-ueber-wechsel.ts";
+import { EuerSection, History, Issues, sperrgrund, UstSection } from "./-jahr-teile.tsx";
+import { JahrAuswahl, Zeitraumwahl } from "../../../components/Zeitraumwahl.tsx";
+import { jahrSchritt } from "../../../lib/jahre.ts";
 
 export const Route = createFileRoute("/_app/jahreserklaerung/$jahr")({
   loader: ({ params }) => {
@@ -38,8 +38,8 @@ export const Route = createFileRoute("/_app/jahreserklaerung/$jahr")({
 function AnnualPage() {
   const data = Route.useLoaderData();
   const navigate = useNavigate();
-  // Die Auswahl behält beim Wechsel den Fokus, obwohl die Seite neu entsteht
-  const auswahl = useFokusUeberWechsel<HTMLSelectElement>("jahreserklaerung-jahr");
+  const zurueck = jahrSchritt(data.year, -1);
+  const vor = jahrSchritt(data.year, 1);
   // GmbH und UG: Körperschaftsteuer statt Einkommensteuer, Bilanz statt EÜR; hier bleibt die Umsatzsteuer
   const gesellschaft = isKapitalgesellschaft(data.rechtsform);
 
@@ -50,47 +50,33 @@ function AnnualPage() {
           <div className="eyebrow">Jahreserklärung</div>
           <h1>Steuerjahr {data.year}</h1>
         </div>
-        <Field label="Jahr">
-          {(control) => (
-            <select
-              {...control}
-              ref={auswahl.ref}
-              value={data.year}
-              onChange={(e) => {
-                auswahl.merken();
-                void navigate({ to: "/jahreserklaerung/$jahr", params: { jahr: e.target.value } });
-              }}
-            >
-              {(data.years.includes(data.year) ? data.years : [data.year, ...data.years]).map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <div className="actions">
+          <Zeitraumwahl
+            label="Jahr wählen"
+            fokus="jahreserklaerung-jahr"
+            zurueck={zurueck ? { label: zurueck.label, link: { to: "/jahreserklaerung/$jahr", params: { jahr: String(zurueck.jahr) } } } : null}
+            vor={vor ? { label: vor.label, link: { to: "/jahreserklaerung/$jahr", params: { jahr: String(vor.jahr) } } } : null}
+          >
+            <JahrAuswahl
+              jahr={data.year}
+              jahre={data.years.includes(data.year) ? data.years : [data.year, ...data.years]}
+              onWahl={(jahr) => void navigate({ to: "/jahreserklaerung/$jahr", params: { jahr: String(jahr) } })}
+            />
+          </Zeitraumwahl>
+        </div>
       </div>
 
       {data.mode === "simuliert" && <EricHinweis />}
 
       {gesellschaft && (
-        <>
-          <p className="muted small" style={{ margin: 0, maxWidth: 760 }}>
-            Umsatzsteuer-, Körperschaftsteuer- und Gewerbesteuererklärung rechnet Haben aus den Buchungen und dem <Link to="/abschluss">Jahresabschluss</Link>.
-            Anlage EÜR und Einkommensteuer gibt es für {RECHTSFORMEN[data.rechtsform]} nicht.
-          </p>
-          <nav className="jump-nav" aria-label="Abschnitte der Jahreserklärung">
-            <a href="#ust">Umsatzsteuer</a>
-            <a href="#kst">Körperschaftsteuer</a>
-            <a href="#gewst">Gewerbesteuer</a>
-            <a href="#kapg-angaben">Angaben</a>
-            <a href="#verlauf">Verlauf</a>
-          </nav>
-        </>
+        <p className="muted small" style={{ margin: 0, maxWidth: 760 }}>
+          Umsatzsteuer-, Körperschaftsteuer- und Gewerbesteuererklärung rechnet Haben aus den Buchungen und dem <Link to="/abschluss">Jahresabschluss</Link>.
+          Anlage EÜR und Einkommensteuer gibt es für {RECHTSFORMEN[data.rechtsform]} nicht.
+        </p>
       )}
 
       <div className="stack" style={{ gap: 24 }}>
-        {!gesellschaft && <Reihenfolge data={data} />}
+        <Reihenfolge data={data} />
         <UstSection data={data} />
         {!gesellschaft && <EuerSection data={data} />}
         {!gesellschaft && <EstSection data={data} />}
@@ -202,7 +188,6 @@ function EstSection({ data }: { data: Data }) {
     useEstFormular(data);
   const nameA = est.person.a?.split(" ")[0] ?? "Person A";
   const nameB = est.person.b?.split(" ")[0] ?? "Ehegatte";
-  const blocked = est.issues.some((i) => i.tone === "fehler");
 
   return (
     <section className="grid-main jump-target" id="est" aria-labelledby="est-heading">
@@ -229,13 +214,11 @@ function EstSection({ data }: { data: Data }) {
             <Row
               label="Voraussichtliche Steuer"
               value={formatEuro(est.prognose.gesamt)}
-              kz={[
+              teile={[
                 `ESt ${formatEuro(est.prognose.einkommensteuer)}`,
                 est.prognose.soli ? `Soli ${formatEuro(est.prognose.soli)}` : "",
                 est.prognose.kirchensteuer ? `KiSt ${formatEuro(est.prognose.kirchensteuer)}` : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              ].filter(Boolean)}
             />
             {est.prognose.steuerabzug > 0 && (
               <>
@@ -353,7 +336,7 @@ function EstSection({ data }: { data: Data }) {
           </div>
         </div>
       </form>
-      <SubmitPanel form="est" data={data} blocked={blocked} sent={Boolean(est.sent)} submitted={est.submitted} />
+      <SubmitPanel form="est" data={data} sperrgrund={sperrgrund(est.issues)} sent={Boolean(est.sent)} submitted={est.submitted} />
     </section>
   );
 }

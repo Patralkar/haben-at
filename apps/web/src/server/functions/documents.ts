@@ -22,7 +22,7 @@ import {
   getDocument,
   supplierCategory,
   supplierPayment,
-  listDocuments,
+  belegliste,
   MAX_DOCUMENT_SIZE,
   queueExtraction,
   queueOverview,
@@ -31,7 +31,17 @@ import {
   updateDocument,
   uploadDocument,
 } from "../modules/belege/index.ts";
-import { belegeMitGleicherNummer, extractionAvailable, extractionSettings, supplierSuggestion } from "../modules/belege/index.ts";
+import {
+  belegeMitGleicherNummer,
+  deleteExtractionKey,
+  documentIdsByText,
+  extractionAvailable,
+  extractionKeySchema,
+  extractionSettings,
+  saveExtractionKey,
+  supplierSuggestion,
+  zeigtZahlungen,
+} from "../modules/belege/index.ts";
 import {
   listSettlements,
   openAmount,
@@ -44,13 +54,14 @@ import {
 import { authMiddleware, readMiddleware } from "../middleware.ts";
 import { ownAccountsOverview } from "../modules/eigene-konten/index.ts";
 import { extractionLimitsSchema, listContactChoices, loadCompany, saveExtractionLimits, setExtractionPaused } from "../modules/stammdaten/index.ts";
-import { belegGirocodeFuer, documentBankAllocations, documentIbanCheck, documentSepaTransfers } from "../modules/bank/index.ts";
+import { belegGirocodeFuer, documentBankAllocations, documentIbanCheck, documentPaymentList, documentSepaTransfers } from "../modules/bank/index.ts";
 import { buchungenZu } from "../modules/buchhaltung/index.ts";
 import { db, schema } from "../db/index.ts";
 import { eq } from "drizzle-orm";
 import { UserError } from "../errors.ts";
 import { today } from "../today.ts";
-import { detailId } from "./schemas.ts";
+import { detailId, textSucheSchema } from "./schemas.ts";
+import { beleglisteSchema } from "../../lib/belegliste.ts";
 
 /** KI-Auslesung läuft nach der Antwort weiter; Fehler landen am Beleg. */
 const inBackground = (work: Promise<void>) => void work.catch((error) => console.error("Belegauslesung", error));
@@ -60,16 +71,23 @@ const categoryOptions = (kontenrahmen: Kontenrahmen) => BELEGKATEGORIEN.map((val
 
 export const getDocuments = createServerFn({ method: "GET" })
   .middleware([readMiddleware])
-  .handler(async ({ context }) => {
+  .validator(beleglisteSchema)
+  .handler(async ({ data, context }) => {
     // Postfach für Belege per E-Mail ist eine Einstellung des Inhabers
     const inbox = context.user.role === "inhaber" ? await loadInboxSettings() : null;
     return {
-      documents: await listDocuments(),
-      aiAvailable: extractionAvailable(),
+      ...(await belegliste(data, (await loadCompany()).kontenrahmen)),
+      aiAvailable: await extractionAvailable(),
       queue: await queueOverview(),
       inbox: inbox?.enabled ? { username: inbox.username, folder: inbox.folder, lastRunAt: inbox.lastRunAt, lastError: inbox.lastError } : null,
     };
   });
+
+/** Belege, die über Positionsbeschreibung oder Notiz zur Suche der Liste passen (#2075), solange die Liste im Browser sucht */
+export const getDocumentTextHits = createServerFn({ method: "GET" })
+  .middleware([readMiddleware])
+  .validator(textSucheSchema)
+  .handler(({ data }) => documentIdsByText(data.suche));
 
 export const getDocumentDetail = createServerFn({ method: "GET" })
   .middleware([readMiddleware])
@@ -89,9 +107,11 @@ export const getDocumentDetail = createServerFn({ method: "GET" })
       cancellation,
       reentryId,
       // Buchung des Belegs, Freigabe der Vorsteuer (#693) und Storno im Journal (#1855)
-      buchungen: result.document.lockedAt ? ((await buchungenZu(["document", "freigabe"], [data])).get(data) ?? []) : [],
+      buchungen: result.document.lockedAt ? ((await buchungenZu(["document", "freigabe", "belegzahlung"], [data])).get(data) ?? []) : [],
       // Vermerk: für diesen Beleg erzeugte SEPA-Überweisungen
       sepaTransfers: await documentSepaTransfers(data),
+      // Zahlungen über die Bank oder bar, je mit dem Weg zum Umsatz bzw. ins Kassenbuch (#2187)
+      payments: zeigtZahlungen(result.document, cancellation !== null) ? await documentPaymentList(data) : null,
       // GiroCode zum Überweisen, solange der Beleg über die Bank offen ist; bezahlen kann nur der Inhaber (#1967)
       girocode: await belegGirocodeFuer(context.user.role, data, today()),
       // IBAN der E-Rechnung gegen die des Kontakts (#410)
@@ -104,7 +124,7 @@ export const getDocumentDetail = createServerFn({ method: "GET" })
       cancellationDate: result.document.lockedAt && !cancellation ? await plannedCancellationDate(data, today()) : null,
       today: today(),
       // Vor und zurück in der Reihenfolge der Belegliste
-      navigation: documentNavigation(await listDocuments(), data),
+      navigation: await documentNavigation(data),
       assetId: asset?.id ?? null,
       privateShares: company.privateShares,
       rechtsform: company.rechtsform,
@@ -120,7 +140,7 @@ export const getDocumentDetail = createServerFn({ method: "GET" })
       // Bisherige Kategorie und Bezahlung des Lieferanten als Hinweis am Feld, nur solange der Beleg offen ist (#295)
       categoryHint: result.document.lockedAt ? null : await supplierCategory(result.document),
       paymentHint: result.document.lockedAt ? null : await supplierPayment(result.document),
-      aiAvailable: extractionAvailable(),
+      aiAvailable: await extractionAvailable(),
       categories: categoryOptions(company.kontenrahmen),
       // Eigene Sachkonten (#270) zur Wahl bei der Kategorie und je Zeile der Aufteilung
       ownAccounts: (await ownAccountsOverview()).accounts,
@@ -226,7 +246,25 @@ export const deleteDocumentFn = createServerFn({ method: "POST" })
 /** Einstellungen › KI-Assistenten und API: welcher Anbieter Belege ausliest; ohne Schlüssel */
 export const getExtractionSettings = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async () => ({ ...extractionSettings(), limits: await loadExtractionLimits() }));
+  .handler(async () => ({ ...(await extractionSettings()), limits: await loadExtractionLimits() }));
+
+/** Anthropic-Schlüssel in den Einstellungen; gilt nur, solange die Umgebung keinen Anbieter vorgibt */
+export const saveExtractionKeyFn = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(extractionKeySchema)
+  .handler(async ({ data, context }) => {
+    await saveExtractionKey(context.user.id, data);
+    // Belege, die bis eben auf eine Auslesung gewartet haben, kommen jetzt dran
+    inBackground(resumeExtractionQueue());
+    return { ok: true };
+  });
+
+export const deleteExtractionKeyFn = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    await deleteExtractionKey(context.user.id);
+    return { ok: true };
+  });
 
 /** Grenzen des KI-Dienstes (#1735): Tokens je Anfrage, Anfragen und Tokens pro Minute; leer = keine Grenze */
 export const saveExtractionLimitsFn = createServerFn({ method: "POST" })
@@ -239,14 +277,17 @@ export const saveExtractionLimitsFn = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-const extractionMissing = () => new UserError("Die KI-Auslesung ist nicht eingerichtet (ANTHROPIC_API_KEY oder EXTRACTION_BASE_URL).");
+const extractionMissing = () =>
+  new UserError(
+    "Die KI-Auslesung ist nicht eingerichtet: Schlüssel unter Einstellungen › KI-Assistenten und API oder ANTHROPIC_API_KEY bzw. EXTRACTION_BASE_URL.",
+  );
 
 /** „Mit KI neu auslesen“ an einem Beleg: vor allen Wartenden, denn wer auf den Beleg schaut, wartet darauf */
 export const reextractDocument = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.uuid())
   .handler(async ({ data, context }) => {
-    if (!extractionAvailable()) throw extractionMissing();
+    if (!(await extractionAvailable())) throw extractionMissing();
     const { work } = await queueExtraction(context.user.id, [data], { first: true });
     inBackground(work);
     return { ok: true };
@@ -257,7 +298,7 @@ export const reextractDocuments = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.array(z.uuid()).min(1).max(10_000))
   .handler(async ({ data, context }) => {
-    if (!extractionAvailable()) throw extractionMissing();
+    if (!(await extractionAvailable())) throw extractionMissing();
     const { queued, work } = await queueExtraction(context.user.id, data);
     inBackground(work);
     return { queued };

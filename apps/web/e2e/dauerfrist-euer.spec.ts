@@ -110,6 +110,12 @@ test("Zeitraum per Tastatur wechseln: Die Auswahl behält über den Neuaufbau de
   await page.goto("/umsatzsteuer/2026-12");
   await page.waitForLoadState("networkidle");
   const zeitraum = page.getByRole("combobox", { name: "Zeitraum", exact: true });
+  // Die Auswahl reicht 13 Monate bis heute zurück, neueste oben; ein Zeitraum außerhalb steht unten angehängt. Aus der Mitte
+  // hat jeder Pfeil einen Nachbarn, gleich in welchem Monat der Test läuft (2026-12 stand bis November unten, ab Dezember oben).
+  const middle = await zeitraum.evaluate((auswahl: HTMLSelectElement) => auswahl.options[Math.floor(auswahl.options.length / 2)]?.value);
+  expect(middle).toMatch(/^\d{4}-/);
+  await page.goto(`/umsatzsteuer/${middle}`);
+  await page.waitForLoadState("networkidle");
   const titel = page.getByRole("heading", { level: 1 });
   await zeitraum.focus();
   // Pfeil hoch in der geschlossenen Auswahl wählt den Zeitraum darüber; die Seite wechselt ohne neuen Aufruf und entsteht neu
@@ -128,6 +134,23 @@ test("Zeitraum per Tastatur wechseln: Die Auswahl behält über den Neuaufbau de
     // Sonst rollte der nächste Druck die Seite, statt weiterzublättern
     await expect(zeitraum, `Schritt ${schritt}`).toBeFocused();
   }
+});
+
+test("Zeitraum mit den Pfeilen blättern: Der Pfeil behält über den Neuaufbau der Seite den Fokus (#2112)", async () => {
+  await page.goto("/umsatzsteuer/2026-12");
+  await page.waitForLoadState("networkidle");
+  const wahl = page.locator(".page-head").getByRole("navigation", { name: "Zeitraum wählen" });
+  const titel = page.getByRole("heading", { level: 1 });
+  // Über den Rand der Auswahl hinaus: Die Pfeile blättern um einen Monat, auch in Monate ohne Voranmeldung
+  await wahl.getByRole("link", { name: "Folgemonat Januar 2027" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(titel).toHaveText("Januar 2027");
+  await expect(wahl.getByRole("link", { name: "Folgemonat Februar 2027" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(titel).toHaveText("Februar 2027");
+  await wahl.getByRole("link", { name: "Vormonat Januar 2027" }).click();
+  await expect(titel).toHaveText("Januar 2027");
+  await expect(wahl.getByLabel("Zeitraum", { exact: true })).toHaveValue("2027-01");
 });
 
 test("Fristen und Zeitraum stehen offen, wenn der Wechsel auf einen Zeitraum führt, der nicht zur Einstellung passt", async () => {

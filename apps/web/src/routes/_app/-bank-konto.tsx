@@ -1,7 +1,7 @@
-import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { AMAZON_MARKETPLACES } from "@haben/core";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { NoticeBanner } from "../../components/NoticeBanner.tsx";
 import { errorMessage } from "../../lib/format.ts";
 import { PURPOSE_SHORT } from "../../lib/kontozweck.ts";
@@ -17,7 +17,7 @@ import { DateiAnleitung } from "../../components/DateiAnleitung.tsx";
 import { type DateiWeg, dateiWeg } from "../../lib/psp-wege.ts";
 import { NeuesKontoForm } from "./-bank-konto-neu.tsx";
 import { type BankWeg, KontoVerbinden, type VerbindenDialog } from "./-bank-verbinden.tsx";
-import { type Data, offenerEntwurf, suchziel } from "./-bank-daten.ts";
+import type { Data } from "./-bank-daten.ts";
 
 /** Name und Zweck eines Kontos im Dialog (#1951), etwa „Geschäftskonto“ und „Steuerkonto“ bei derselben Bank */
 export function NameUndZweckDialog({
@@ -123,28 +123,6 @@ export function NameUndZweckDialog({
   );
 }
 
-export function SearchBox({ initial }: { initial: string }) {
-  const navigate = useNavigate({ from: "/bank" });
-  const suche = useRouterState({ select: (state) => suchziel(state, initial) });
-  const [entwurf, setEntwurf] = useState<string | null>(null);
-  useEffect(() => {
-    const offen = offenerEntwurf(entwurf, suche);
-    if (offen === null) return setEntwurf(null);
-    const timer = setTimeout(() => void navigate({ search: (prev) => ({ ...prev, suche: offen || undefined, umsatz: undefined }), replace: true }), 300);
-    return () => clearTimeout(timer);
-  }, [entwurf, suche, navigate]);
-  return (
-    <label className="search-box">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        <circle cx="11" cy="11" r="7" />
-        <path d="M20 20l-3.5-3.5" />
-      </svg>
-      <span className="visually-hidden">Umsätze durchsuchen</span>
-      <input type="search" placeholder="Suchen" value={entwurf ?? suche} onChange={(e) => setEntwurf(e.target.value)} />
-    </label>
-  );
-}
-
 /** Meldungen zu den hochgeladenen Kontoauszügen, je Datei */
 export function importErgebnisse(results: Awaited<ReturnType<typeof importStatements>>, files: File[]): ImportMessage[] {
   return results.flatMap((r, i) =>
@@ -209,9 +187,10 @@ const DATEIEN = ".csv,.xml,.txt,text/csv,application/xml,text/xml";
 /**
  * Import von Kontoauszügen (#1951): „Datei importieren“ im Kopf nimmt das Konto aus der Datei (IBAN); nennt sie keins,
  * fragt die Meldung danach. „Datei importieren“ im Menü einer Karte importiert in dieses Konto (oeffnenFuer). Die Seite
- * stellt `meldungen` unter die Kartenleiste.
+ * stellt `meldungen` unter die Kartenleiste. `beimSchliessen` läuft bei „Meldungen schließen“ mit, etwa damit der
+ * Amazon-Abruf, dessen Meldungen hier stehen, sie auch auf dem Server schließt (#2209).
  */
-export function useDateiImport(data: Pick<Data, "accounts" | "allAccounts" | "accountId">) {
+export function useDateiImport(data: Pick<Data, "accounts" | "allAccounts" | "accountId">, beimSchliessen?: () => void) {
   const router = useRouter();
   const importFiles = useServerFn(importStatements);
   const [busy, setBusy] = useState(false);
@@ -219,6 +198,8 @@ export function useDateiImport(data: Pick<Data, "accounts" | "allAccounts" | "ac
   /** Konto für die nächste Wahl über das Menü einer Karte */
   const [ziel, setZiel] = useState<string | null>(null);
   const zielEingabe = useRef<HTMLInputElement>(null);
+  /** Knopf „Datei importieren“ im Kopf der Seite, für den Fokus aus der Schnellsuche */
+  const kopf = useRef<HTMLButtonElement>(null);
   /** Konto eines Zahlungsdienstleisters mit bekanntem Format: erst der Dialog mit der Anleitung (#2008) */
   const [mitAnleitung, setMitAnleitung] = useState<{ id: string; name: string; weg: DateiWeg } | null>(null);
 
@@ -257,9 +238,11 @@ export function useDateiImport(data: Pick<Data, "accounts" | "allAccounts" | "ac
       setZiel(kontoId);
       zielEingabe.current?.click();
     },
+    /** Fokus auf „Datei importieren“, etwa für „Umsätze importieren“ aus der Schnellsuche (#1052) */
+    fokussieren: () => kopf.current?.focus(),
     /** Knopf „Datei importieren“ im Kopf, mit seinem Eingabefeld */
     knopf: (
-      <UploadButton multiple accept={DATEIEN} disabled={busy} inputLabel="Kontoauszugsdateien" onFiles={(files) => importieren(files, null)}>
+      <UploadButton knopfRef={kopf} multiple accept={DATEIEN} disabled={busy} inputLabel="Kontoauszugsdateien" onFiles={(files) => importieren(files, null)}>
         {busy ? "Importiere …" : "Datei importieren"}
       </UploadButton>
     ),
@@ -304,6 +287,10 @@ export function useDateiImport(data: Pick<Data, "accounts" | "allAccounts" | "ac
         onImported={(result, file) => {
           setMessages(importMessages(result, file));
           void router.invalidate();
+        }}
+        onClose={() => {
+          setMessages([]);
+          beimSchliessen?.();
         }}
       />
     ),

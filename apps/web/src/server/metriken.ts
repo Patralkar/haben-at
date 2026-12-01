@@ -21,8 +21,10 @@ export const JOBS = [
   "exchange_rates",
   "base_rate",
   "receipt_inbox",
+  "tax_releases",
   "vat_id_check",
   "deadline_mails",
+  "document_texts",
   "file_check",
   "audit_checksum_mail",
 ] as const;

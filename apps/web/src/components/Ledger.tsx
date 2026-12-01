@@ -35,6 +35,8 @@ export function SaldoBetrag({ kontenrahmen, account, saldo }: { kontenrahmen: Ko
 export const JOURNAL_SOURCE = {
   // Eigene Buchung neben dem Beleg, wenn dessen Leistung beim Buchen noch nicht ausgeführt war (#693)
   freigabe: "Vorsteuerfreigabe",
+  // Zahlung eines bar oder privat bezahlten Belegs, der früher gebucht ist (#2147)
+  belegzahlung: "Zahlung zum Beleg",
   invoice: "Rechnung",
   document: "Beleg",
   allocation: "Bank",
@@ -67,13 +69,22 @@ export function vorgangZurHerkunft(e: {
 }): Vorgang | null {
   if (e.sourceType === "invoice") return { to: "/rechnungen/$id", id: e.sourceId };
   // Freigabe der Vorsteuer zum Leistungsdatum (#693): Quelle ist der Beleg selbst (vorsteuer-freigabe.ts)
-  if (e.sourceType === "document" || e.sourceType === "freigabe") return { to: "/belege/$id", id: e.sourceId };
+  if (e.sourceType === "document" || e.sourceType === "freigabe" || e.sourceType === "belegzahlung") return { to: "/belege/$id", id: e.sourceId };
   // Verrechnung mit einer Kundenkorrektur (#877) bzw. zweier Belege (#786): auf den Vorgang, nicht auf die Bank
-  if (e.sourceType === "verrechnung" && e.invoiceId) return { to: "/rechnungen/$id", id: e.invoiceId };
-  if (e.sourceType === "verrechnung" && e.documentId) return { to: "/belege/$id", id: e.documentId };
+  if (e.sourceType === "verrechnung") return vorgangZumBeleg(e);
   if (e.sourceType === "asset") return { to: "/anlagen/$id", id: e.sourceId };
   // Zahlung über die Bank (#1855): Quelle ist die Zuordnung, und die hängt an ihrem Umsatz
   if (e.sourceType === "allocation" && e.transactionId) return { to: "/bank", umsatz: e.transactionId };
+  return null;
+}
+
+/**
+ * Rechnung oder Beleg, an dem etwas hängt: an einer Verrechnung im Journal und an einer Zuordnung unter „Zugeordnet“ im
+ * Bankabgleich (#2187). Die Rechnung geht vor; eine Rücklastschrift ist als Zahlung auf die Rechnung gespeichert.
+ */
+export function vorgangZumBeleg(e: { invoiceId: string | null; documentId: string | null }): Vorgang | null {
+  if (e.invoiceId) return { to: "/rechnungen/$id", id: e.invoiceId };
+  if (e.documentId) return { to: "/belege/$id", id: e.documentId };
   return null;
 }
 
@@ -120,14 +131,12 @@ export function BuchungLink({ id, date, children }: { id: string; date: string; 
   );
 }
 
-/** Herkünfte, die es nur in einer Rechtsform gibt: Pauschalen im Einzelunternehmen, die übrigen in GmbH und UG (docs/einrichtung.md) */
-const NUR_EINZELUNTERNEHMEN: readonly JournalSource[] = ["pauschale"];
-const NUR_KAPITALGESELLSCHAFT: readonly JournalSource[] = ["manuell", "eroeffnung", "ausschuettung"];
-
-/** Herkünfte für den Filter: ohne die der anderen Rechtsform, außer es gibt doch Buchungen damit */
-export function journalSourcesFor(gesellschaft: boolean, counts: Readonly<Record<string, number>>): JournalSource[] {
-  const fremd = gesellschaft ? NUR_EINZELUNTERNEHMEN : NUR_KAPITALGESELLSCHAFT;
-  return (Object.keys(JOURNAL_SOURCE) as JournalSource[]).filter((s) => !fremd.includes(s) || (counts[s] ?? 0) > 0);
+/**
+ * Herkünfte für die Auswahl über dem Journal: nur die, die im Monat vorkommen, in der Reihenfolge von JOURNAL_SOURCE;
+ * die gewählte bleibt stehen, auch wenn ein anderer Monat sie nicht hat (DESIGN.md › Filter über Listen)
+ */
+export function herkunftOptionen(counts: Readonly<Record<string, number>>, gewaehlt: JournalSource | undefined): JournalSource[] {
+  return (Object.keys(JOURNAL_SOURCE) as JournalSource[]).filter((s) => (counts[s] ?? 0) > 0 || s === gewaehlt);
 }
 
 /** Letzter Tag vor einem ausschließlichen Enddatum (YYYY-MM-DD) */

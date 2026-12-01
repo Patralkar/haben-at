@@ -25,6 +25,8 @@ import {
 import { receiptJpeg } from "./belegbild.ts";
 import { abzugEinspielen } from "./abzug.ts";
 import { eingabeNachAktion, fokusNachFehlschlag } from "./felder-sperre.ts";
+import { TAX_TREATMENTS } from "@haben/core";
+import { pickOption } from "./pick-option.ts";
 
 /**
  * Abschnitt von rechnungen (#1742) mit eigenem Server und eigener Datenbank, parallel zu den anderen Abschnitten:
@@ -142,6 +144,49 @@ test("§ 35a EStG: Artikel mit Arbeitskosten setzt den Haken, die Vorschau nennt
   await expect(page).toHaveURL(/\/rechnungen(?:\?.*)?$/);
 });
 
+test("Gliederung: Überschrift, ausgeblendeter Preis und Zwischensumme über das Menü der Position, in Vorschau und nach dem Laden (#2084)", async () => {
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await page.getByLabel("Beschreibung Position 1").fill("Konzept");
+  await page.getByLabel(/Einzelpreis Position 1/).fill("800,00");
+  await page.getByRole("button", { name: "Position hinzufügen" }).click();
+  await page.getByLabel("Beschreibung Position 2").fill("Schulung");
+  await page.getByLabel(/Einzelpreis Position 2/).fill("90,00");
+  const menue = async (position: number, punkt: string) => {
+    await page.getByRole("button", { name: `Gliederung von Position ${position}` }).click();
+    await page.getByRole("menuitem", { name: punkt }).click();
+  };
+  const ueberschrift = page.getByLabel("Überschrift über Position 1");
+  const zwischensumme = page.locator(".line-subtotal");
+  const vorschau = page.getByLabel("Vorschau der Rechnung");
+
+  await menue(1, "Überschrift davor");
+  await ueberschrift.fill("Paket Website");
+  await menue(1, "Preis ausblenden");
+  await menue(1, "Zwischensumme danach");
+  // Allein ohne Preis bis zur Zwischensumme: Die Pauschale der E-Rechnung nennt ihren Betrag, das steht an der Position
+  await expect(page.getByText("Die E-Rechnung (XML) nennt ihren Betrag")).toBeVisible();
+  await expect(zwischensumme).toContainText("800,00");
+  await expect(vorschau).toContainText("Paket Website");
+  await expect(vorschau).toContainText(/Zwischensumme: 800,00\s€/);
+
+  await page.getByRole("button", { name: "Entwurf speichern", exact: true }).click();
+  await expect(page).toHaveURL(/\/rechnungen\/[0-9a-f-]{36}$/);
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(ueberschrift).toHaveValue("Paket Website");
+  await expect(zwischensumme).toContainText("800,00");
+
+  // Zurücknehmen geht über dasselbe Menü
+  await menue(1, "Überschrift entfernen");
+  await menue(1, "Zwischensumme entfernen");
+  await expect(ueberschrift).toHaveCount(0);
+  await expect(zwischensumme).toHaveCount(0);
+  await expect(vorschau).not.toContainText("Zwischensumme");
+  await page.getByRole("button", { name: "Entwurf löschen", exact: true }).click();
+  await bestaetigen(page, "Entwurf löschen");
+  await expect(page).toHaveURL(/\/rechnungen(?:\?.*)?$/);
+});
+
 test("Rechnungskopf: Hinweise zu Leistungszeitraum, Format, Fremdwährung und Festschreiben (#1253)", async () => {
   await go("/rechnungen/neu");
   for (const feld of ["Leistung von", "Leistung bis"]) {
@@ -207,19 +252,19 @@ test("Abschlag: Anzahlung ist Vorgabe, erbrachte Teilleistung braucht ein Leistu
   await expect(page.getByText("Bei Soll-Versteuerung entsteht die Umsatzsteuer mit der Teilleistung.", { exact: true })).toBeVisible();
   await erbracht.uncheck();
   await expect(page.getByLabel("Leistung von", { exact: true })).not.toHaveAttribute("required");
-  for (const treatment of ["reverse_charge", "ig_lieferung", "drittland"]) {
-    await page.getByLabel("Umsatzsteuer", { exact: true }).selectOption(treatment);
+  for (const treatment of ["reverse_charge", "ig_lieferung", "drittland"] as const) {
+    await pickOption(page.getByLabel("Umsatzsteuer", { exact: true }), TAX_TREATMENTS[treatment].label);
     await expect(erbracht).toHaveAccessibleDescription(
       "Für diese Steuerbehandlung gelten die bisherigen Meldezeitpunkte; die Zahlungsregel für inländische Anzahlungen gilt hier nicht.",
     );
   }
-  for (const treatment of ["ausfuhr", "steuerfrei"]) {
-    await page.getByLabel("Umsatzsteuer", { exact: true }).selectOption(treatment);
+  for (const treatment of ["ausfuhr", "steuerfrei"] as const) {
+    await pickOption(page.getByLabel("Umsatzsteuer", { exact: true }), TAX_TREATMENTS[treatment].label);
     await expect(erbracht).toHaveAccessibleDescription(
       "Steuerfreie Anzahlung ohne Umsatzsteuerausweis. Der Meldezeitpunkt richtet sich nach Zahlung und Schlussleistung.",
     );
   }
-  await page.getByLabel("Umsatzsteuer", { exact: true }).selectOption("regulaer");
+  await pickOption(page.getByLabel("Umsatzsteuer", { exact: true }), TAX_TREATMENTS.regulaer.label);
 });
 
 test("Kontaktseite: Rechnungen des Kunden mit Summe je Jahr (#587)", async () => {
@@ -299,9 +344,9 @@ test("DATEV-Personenkonten: die Steuerberatung liest auf ihrer Startseite, warum
   await stb.goto(await link.inputValue());
   await stb.getByLabel("Name").fill("Kanzlei Personenkonten");
   await stb.getByLabel("E-Mail").fill("personenkonten@example.com");
-  await stb.getByLabel("Passwort (mindestens 12 Zeichen)").fill("kanzlei-passwort-e2e");
+  await stb.getByLabel("Passwort").fill("kanzlei-passwort-e2e");
   await stb.getByRole("button", { name: "Zugang anlegen" }).click();
-  await stb.getByRole("button", { name: "Später" }).click();
+  await stb.getByRole("link", { name: "Später" }).click();
   await stb.waitForURL(/\/steuerberatung$/);
 
   // Debitor 10002 ist noch nicht festgeschrieben: Der Export lehnt ab, und die Steuerberatung liest den Grund
@@ -550,7 +595,7 @@ test("Kunden im Rechnungsentwurf anlegen, ohne die Eingaben zu verlieren (#330)"
   const dialog = page.getByRole("dialog", { name: "Neuen Kunden anlegen" });
   await neuenKontaktOeffnen(page);
   await expect(dialog).toBeVisible();
-  await randImDialog(dialog, [dialog.getByLabel("Name oder Firma"), dialog.getByRole("button", { name: "Kontakt anlegen" })]);
+  await randImDialog(dialog, [dialog.getByLabel("Name oder Firma"), dialog.getByRole("button", { name: "Kunden anlegen" })]);
   await expect(dialog.getByLabel("Kunde", { exact: true })).toBeChecked();
   await expect(dialog.getByLabel("Lieferant", { exact: true })).not.toBeChecked();
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
@@ -560,7 +605,7 @@ test("Kunden im Rechnungsentwurf anlegen, ohne die Eingaben zu verlieren (#330)"
   await neuenKontaktOeffnen(page);
   await dialog.getByLabel("Name oder Firma").fill("Dialogkunde GmbH");
   await dialog.getByLabel("Ort").fill("Bremen");
-  await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await dialog.getByRole("button", { name: "Kunden anlegen" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("combobox", { name: "Kunde", exact: true })).toHaveValue("Dialogkunde GmbH · Bremen");
   await expect(page.getByLabel("Beschreibung Position 1")).toHaveValue("Workshop Barrierefreiheit");
@@ -596,7 +641,7 @@ test("Rechnungsentwurf: Kunden im Dialog anlegen speichert den Entwurf nicht mit
     await dialog.getByLabel("Name oder Firma").fill("Dialogkunde Süd GmbH");
     await dialog.getByLabel("Ort").fill("Passau");
     const aufrufe = serverAufrufe(page);
-    await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+    await dialog.getByRole("button", { name: "Kunden anlegen" }).click();
     await expect(dialog).toBeHidden();
     await aufrufe.fertig();
     // Der neue Kunde steht im Feld, die Änderung bleibt ungespeichert
@@ -634,7 +679,7 @@ test("Kontakt: Schnellanlage und Bearbeiten speichern auch zugeklappte Weitere A
   await dialog.getByLabel("Stufe 1: Frist in Tagen").fill("10");
   await dialog.getByText("Weitere Angaben").click();
   await expect(dialog.locator("details.weitere-angaben")).toHaveJSProperty("open", false);
-  await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await dialog.getByRole("button", { name: "Kunden anlegen" }).click();
   await expect(dialog).toBeHidden();
 
   await go("/kontakte");
@@ -815,7 +860,7 @@ test("Wiederkehrende Rechnung: Kunde suchen, ohne Kunde nicht speicherbar, neuen
   await expect(dialog.getByLabel("Name oder Firma")).toHaveValue("Vorlagenkunde GmbH");
   await expect(dialog.getByLabel("Kunde", { exact: true })).toBeChecked();
   await dialog.getByLabel("Ort").fill("Bremen");
-  await dialog.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await dialog.getByRole("button", { name: "Kunden anlegen" }).click();
   await expect(dialog).toBeHidden();
   await expect(kunde).toHaveValue("Vorlagenkunde GmbH · Bremen");
   await expect(page.getByLabel("Bezeichnung")).toHaveValue("Wartungsvertrag Test");
@@ -866,10 +911,25 @@ test("Wiederkehrende Rechnung: Wechsel ohne Neuladen zu einer Vorlage mit gleich
 
 test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer und Beleg über die API", async ({ browser }) => {
   await go("/einstellungen?bereich=ki");
-  // Ohne ANTHROPIC_API_KEY und EXTRACTION_BASE_URL ist die Belegauslesung aus; die Karte sagt es und verweist auf die Doku
-  const auslesung = page.getByRole("region", { name: "Belegauslesung" });
+  // Ohne ANTHROPIC_API_KEY, EXTRACTION_BASE_URL und gespeicherten Schlüssel ist die Belegauslesung aus; die Karte sagt es und verweist auf die Doku
+  // exact: Mit Schlüssel kommt die Karte „Grenzen der Belegauslesung“ dazu
+  const auslesung = page.getByRole("region", { name: "Belegauslesung", exact: true });
   await expect(auslesung).toContainText("Die KI-Auslesung ist aus.");
   await expect(auslesung.getByRole("link", { name: "Belegauslesung einrichten" })).toHaveAttribute("href", /einrichtung\.html#ki-auslesung-von-belegen/);
+  // Gibt die Umgebung keinen Anbieter vor, trägt der Inhaber den Anthropic-Schlüssel selbst ein; er kommt nie zurück in den Browser
+  const schluessel = auslesung.getByLabel("Anthropic-API-Schlüssel");
+  await schluessel.fill("kein-schluessel");
+  await auslesung.getByRole("button", { name: "Schlüssel speichern" }).click();
+  await expect(auslesung.getByText("Ein Schlüssel der Anthropic-API beginnt mit sk-ant-")).toBeVisible();
+  await schluessel.fill("sk-ant-e2e-nie-benutzt");
+  await auslesung.getByRole("button", { name: "Schlüssel speichern" }).click();
+  await expect(auslesung).toContainText("hier hinterlegt");
+  await expect(schluessel).toHaveValue("");
+  expect(await page.content()).not.toContain("sk-ant-e2e");
+  await auslesung.getByRole("button", { name: "Entfernen" }).click();
+  await page.getByRole("dialog", { name: "Schlüssel entfernen?" }).getByRole("button", { name: "Entfernen" }).click();
+  await expect(auslesung).toContainText("Die KI-Auslesung ist aus.");
+  await expect(auslesung.getByRole("button", { name: "Schlüssel speichern" })).toBeVisible();
   // Gesteuertes Kästchen: es zeigt den Stand erst nach der Antwort des Servers
   const zugang = page.getByLabel("Zugang für KI-Assistenten und API einschalten");
   await zugang.click();
@@ -1017,6 +1077,11 @@ test("Connector per OAuth (#96): registrieren, im Browser zustimmen, lesen und i
   await zugang.click();
   await expect(zugang).toBeChecked();
 
+  // Lehnt Haben die Anfrage ab (unbekannter Client), führt die Karte trotzdem weiter (DESIGN.md, Seiten ohne Navigation)
+  await go("/oauth/autorisieren?response_type=code&client_id=unbekannt");
+  await expect(page.getByRole("alert")).toContainText("Dieser Client ist in Haben nicht registriert.");
+  await expect(page.locator(".auth-card .actions").getByRole("link", { name: "Zur Übersicht" })).toBeVisible();
+
   const metadaten = (await (await page.request.get("/.well-known/oauth-authorization-server")).json()) as Record<string, string>;
   const ressource = (await (await page.request.get("/.well-known/oauth-protected-resource")).json()) as { resource: string };
   const redirect = "http://127.0.0.1:9/callback";
@@ -1123,6 +1188,11 @@ test("CSV-Import: Kontakte, Artikel und Anlagen mit Vorschau, Zuordnung und Dubl
   await go("/kontakte");
   await page.getByRole("link", { name: "CSV importieren" }).click();
   await page.waitForURL(/\/csv-import\?art=kontakte$/);
+  // Die Arten sind Reiter mit eigener Adresse, der gewählte trägt aria-current (#2112)
+  const arten = page.getByRole("navigation", { name: "Was importieren" });
+  await expect(arten).toHaveClass("tabs");
+  await expect(arten.getByRole("link", { name: "Kontakte" })).toHaveAttribute("aria-current", "page");
+  await expect(arten.locator('[aria-current="page"]')).toHaveCount(1);
   await page.getByLabel("CSV-Datei").setInputFiles([{ name: "kontakte.csv", mimeType: "text/csv", buffer: Buffer.from(kontakte, "latin1") }]);
   await page.getByRole("button", { name: "Vorschau" }).click();
   const mapping = page.getByRole("region", { name: "Spalten zuordnen" });
@@ -1172,6 +1242,17 @@ test("CSV-Import: Kontakte, Artikel und Anlagen mit Vorschau, Zuordnung und Dubl
   await expect(page.getByRole("status").filter({ hasText: "übernommen" })).toHaveText("2 Artikel übernommen.");
   await go("/artikel");
   await expect(page.getByRole("region", { name: "Artikelliste" })).toContainText("Datenmigration");
+
+  // Ein zweiter Import kann den extern gepflegten Artikelstamm über die Artikelnummer aktualisieren
+  const aktualisierung = ["Artikelnummer,Bezeichnung,Einheit,Nettopreis,Umsatzsteuer", 'CSV-1,Datenmigration aktualisiert,Tag,"1.200,00",19'].join("\n");
+  await page.getByRole("link", { name: "CSV importieren" }).click();
+  await page.waitForURL(/art=artikel$/);
+  await page.getByLabel("Vorhandene Artikel").selectOption("aktualisieren");
+  await page.getByLabel("CSV-Datei").setInputFiles([{ name: "artikel-aktualisierung.csv", mimeType: "text/csv", buffer: Buffer.from(aktualisierung) }]);
+  await page.getByRole("button", { name: "Vorschau" }).click();
+  await expect(page.getByRole("region", { name: "Vorschau" })).toContainText("1 geändert");
+  await page.getByRole("button", { name: "1 Artikel übernehmen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "aktualisiert" })).toHaveText("0 Artikel übernommen, 1 Artikel aktualisiert.");
 
   // Zwei baugleiche Anlagen mit eigener Inventarnummer, eine wiederholte Nummer und eine Anschaffung nach dem Stichtag
   const anlagen = [

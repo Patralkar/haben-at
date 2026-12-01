@@ -17,18 +17,20 @@ import {
   inBasisPoints,
   inCents,
   inProzent,
+  teilleistungenProblem,
 } from "@haben/core";
-import { readEInvoice, type IncomingInvoice } from "@haben/einvoice";
+import { readEInvoice } from "@haben/dokumente";
 import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { documentOwnAccountProblems, loadOwnAccountNumbers } from "../eigene-konten/index.ts";
 import { contactRoleProblem, loadCompany } from "../stammdaten/index.ts";
 import { addDocumentCashEntry, lockCash } from "../bank/index.ts";
 import { isReadOnly, withActor } from "../../db/actor.ts";
-import { openBooks, periodReported, post } from "../buchhaltung/index.ts";
+import { datumGesperrt, openBooks, periodReported, post } from "../buchhaltung/index.ts";
 import { freigabeAmAusfuehrung } from "../umsatzsteuer/index.ts";
 import { db, schema, type Tx } from "../../db/index.ts";
 import { fileInUse } from "../../db/file-in-use.ts";
+import { amountsByRate, fieldsFromEInvoice } from "./e-rechnung-felder.ts";
 import { describeExtractionError, extractDocument, extractionAvailable, type ExtractedFields } from "./extraction.ts";
 import { isPaused, type RequestGate } from "./extraction-limits.ts";
 import { enqueue, isRunning, kick, requeueInterrupted, SYSTEM_ACTOR } from "./extraction-queue.ts";
@@ -37,15 +39,24 @@ import { findDocumentByReference, type DocumentReference } from "./external-refe
 import { MAX_DOCUMENT_SIZE, type FileProblem } from "../../grenzen.ts";
 import { detectOwnInvoiceFor, ownInvoiceHint, ownInvoiceRecord, partiesOfEInvoice, partiesOfExtraction } from "./own-invoice.ts";
 import { pdfTextLines } from "./pdf-text.ts";
+import { textebeneNachUpload } from "./textebene.ts";
 import { supplierCategory, supplierPayment } from "./vorschlaege.ts";
 import { splitInputSchema } from "./splits.ts";
 import { euroAmounts } from "./belegbetraege.ts";
-import { belegSummen, belegZeilen, totalsOf, leistungNochNichtAusgefuehrt } from "./belegbuchung.ts";
+import { belegBuchungstag, belegSummen, belegZeilen, totalsOf, leistungNochNichtAusgefuehrt } from "./belegbuchung.ts";
 import { betraegeDerEingabe, positionenDerEingabe } from "./beleg-eingabe.ts";
 import { documentAssetMethod, erstattetBezahltesProblem, pruefeBuchungsreife } from "./buchungsreife.ts";
-import { belegKategorie, einzigePosition, loadPositionen, schreibePositionen, schreibePositionenAusBeleg, sperreEigeneKonten } from "./positionen.ts";
-import { belegAufteilungSql, belegKategorieSql, belegKontoSql } from "../../db/beleg-kategorie.ts";
+import {
+  belegKategorie,
+  einzigePosition,
+  loadPositionen,
+  schreibePositionen,
+  schreibePositionenAusBeleg,
+  schreibePositionenAusZeilen,
+  sperreEigeneKonten,
+} from "./positionen.ts";
 import { resolveRate } from "./kurs.ts";
+import { belegZahlungBuchen, ohneKreditor, zahlungGetrennt } from "./belegzahlung.ts";
 
 export { bookingIssueList, bookingIssues, type BookingIssue } from "./buchungsreife.ts";
 export { applyPublishedRates } from "./kurs.ts";
@@ -93,6 +104,11 @@ const documentFields = z.object({
    * (§ 17 Abs. 1 Satz 2 und 8 UStG) und steht bis dahin auf dem Zwischenkonto. Nur an Gutschriften.
    */
   erstattetBezahltes: z.boolean().default(false),
+  /**
+   * Teilleistungen je Monat bei § 13b Abs. 1 UStG (#2182): Steuer je Teilleistung zum Monatsende, gleichmäßig verteilt.
+   * Nur mit EU-Leistung und einem Leistungszeitraum über mehrere Monate (teilleistungenProblem)
+   */
+  teilleistungen13b: z.boolean().default(false),
   /** § 13b oder innergemeinschaftlicher Erwerb: Steuer schuldest du selbst; die Beträge tragen die selbst berechnete Steuer */
   reverseCharge: z.enum(SELF_ASSESSED_TAX_KEYS).nullable().default(null),
   /** Nur bei Kategorie „anlage“ */
@@ -143,6 +159,11 @@ const documentFields = z.object({
    * Vorsteueranteil und bei Fremdwährung die Steuer laut Beleg. Ein Privatanteil ist eine Position `privatentnahme`.
    */
   positions: z.array(splitInputSchema).max(50).default([]),
+  /**
+   * Gesamt laut Beleg in Belegwährung (#1975), nur zum Abgleich mit den Positionen; null = kein Abgleich. Fehlt das Feld,
+   * bleibt der gespeicherte Wert: Das bisherige Formular kennt es nicht und soll die Vorbelegung nicht löschen.
+   */
+  statedGross: cents.nullable().optional(),
 });
 
 // wie bei Rechnungen (invoices.ts): sonst nähme leistungsdatum() ein Ende vor dem Beginn als „ausgeführt am“
@@ -150,6 +171,11 @@ export const documentInputSchema = documentFields
   .refine((d) => !d.serviceFrom || !d.serviceTo || d.serviceFrom <= d.serviceTo, {
     message: "Leistungszeitraum endet vor seinem Beginn",
     path: ["serviceTo"],
+  })
+  // Das Formular schickt das Häkchen nur, wo es gilt; ein gesetztes an einem Beleg, an dem es nichts ändern könnte, wäre ein Fehler
+  .superRefine((d, ctx) => {
+    const problem = d.teilleistungen13b ? teilleistungenProblem({ reverseCharge: d.reverseCharge, von: d.serviceFrom, bis: d.serviceTo }) : null;
+    if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["teilleistungen13b"] });
   })
   // Mit Aufteilung ist ein Privatanteil eine Zeile „Privatentnahme“; am Beleg gespeichert wird er nicht mehr (#1975)
   .refine((d) => d.splits.length === 0 || d.privateShare === 0, {
@@ -165,42 +191,6 @@ export const documentInputSchema = documentFields
 export { euroAmounts } from "./belegbetraege.ts";
 
 export type DocumentInput = z.input<typeof documentInputSchema>;
-
-function fieldsFromEInvoice(invoice: IncomingInvoice): ExtractedFields {
-  const warnings: string[] = [];
-  const amounts = invoice.taxes.flatMap((t) => {
-    if (t.rate !== 1900 && t.rate !== 700 && t.rate !== 0) {
-      warnings.push(`Steuersatz ${t.rate / 100} % wird nicht unterstützt`);
-      return [];
-    }
-    return [{ taxRate: t.rate as 1900 | 700 | 0, net: t.base, tax: t.tax }];
-  });
-  if (invoice.currency !== "EUR") warnings.push(`Währung ${invoice.currency}: bitte den Umrechnungskurs eintragen`);
-  return {
-    supplierName: invoice.seller.name,
-    supplierUstId: invoice.seller.ustId ?? "",
-    invoiceNumber: invoice.number,
-    documentDate: invoice.issueDate,
-    dueDate: invoice.dueDate ?? null,
-    // BT-73/BT-74 der E-Rechnung: der Leistungszeitraum ist die beste Vorbelegung, die ein Beleg mitbringt (#693)
-    serviceFrom: invoice.serviceFrom ?? null,
-    serviceTo: invoice.serviceTo ?? null,
-    currency: invoice.currency,
-    category: "sonstiges",
-    amounts,
-    warnings,
-  };
-}
-
-/** Ein Betrag je Steuersatz (eindeutiger Index): z. B. 0 % „Z“ und „E“ einer E-Rechnung zusammen */
-function amountsByRate(amounts: ExtractedFields["amounts"]): ExtractedFields["amounts"] {
-  const byRate = new Map<number, ExtractedFields["amounts"][number]>();
-  for (const a of amounts) {
-    const seen = byRate.get(a.taxRate);
-    byRate.set(a.taxRate, seen ? { ...seen, net: seen.net + a.net, tax: seen.tax + a.tax } : { ...a });
-  }
-  return [...byRate.values()];
-}
 
 /** Übernimmt ausgelesene Felder, solange der Beleg noch nicht gebucht ist. */
 async function applyFields(
@@ -242,8 +232,10 @@ async function applyFields(
     const rateWarnings = rate.exchangeRate ? fields.warnings.filter((w) => !w.startsWith(`Währung ${fields.currency}`)) : fields.warnings;
     const warnings = hint ? [hint, ...rateWarnings] : rateWarnings;
     // Der Beleg weist bei § 13b 0 % aus; gebucht wird mit dem Satz, den der Leistungsempfänger schuldet (§ 12 Abs. 1
-    // UStG, 19 %; einen ermäßigten Satz stellt der Nutzer von Hand ein)
-    const rows = reverseCharge ? fields.amounts.map((a) => (a.taxRate === 0 ? { ...a, taxRate: 1900 as const } : a)) : fields.amounts;
+    // UStG, 19 %; einen ermäßigten Satz stellt der Nutzer von Hand ein). Die Zeilen ziehen mit, sonst passten sie nicht
+    // zu den Beträgen und das Buchen scheiterte an satzIssues
+    const mitSatz = <T extends { taxRate: 1900 | 700 | 0 }>(row: T): T => (reverseCharge && row.taxRate === 0 ? ({ ...row, taxRate: 1900 } as T) : row);
+    const rows = fields.amounts.map(mitSatz);
     const extracted = amountsByRate(rows).map((a) => ({ ...a, originalNet: a.net, originalTax: a.tax }));
     const amounts = euroAmounts({ currency: fields.currency, exchangeRate: rate.exchangeRate, reverseCharge, amounts: extracted });
     await tx.delete(schema.documentAmounts).where(eq(schema.documentAmounts.documentId, id));
@@ -253,7 +245,13 @@ async function applyFields(
     // Neu ausgelesen gilt die ausgelesene Kategorie als Position je Satz, der Privatanteil der Firmendaten gleich
     // abgespalten (#1975); frühere Positionen passten zu den alten Beträgen
     const fremd = fields.currency !== "EUR";
-    await schreibePositionenAusBeleg(tx, id, { category, ownAccountId: null, privateShare, fremd }, amounts);
+    // Erkannte Belegzeilen gehen vor: Sie ergeben eine Position je Zeile statt einer je Steuersatz (#1975)
+    const zeilen = (fields.positionen ?? []).map(mitSatz);
+    if (zeilen.length > 0) {
+      await schreibePositionenAusZeilen(tx, id, zeilen, { category, ownAccountId: null, privateShare, fremd }, amounts);
+    } else {
+      await schreibePositionenAusBeleg(tx, id, { category, ownAccountId: null, privateShare, fremd }, amounts);
+    }
     await tx
       .update(schema.documents)
       .set({
@@ -274,6 +272,7 @@ async function applyFields(
         ...(payment ? { payment } : {}),
         privateShare: 0,
         ...totalsOf(amounts, reverseCharge),
+        statedGross: fields.statedGross ?? null,
         ...(reverseCharge && !doc.reverseCharge ? { reverseCharge } : {}),
         extractedBy,
         extractionStatus: "fertig",
@@ -462,6 +461,12 @@ export async function uploadDocument(
   if (!id) {
     return { id: (await latestWithFile(sha256))!, duplicate: true };
   }
+  // Textebene für die Suche (#2160), neben Auslesung und Erkennung; was hier ausfällt, holt der Nachlauf nach
+  if (type.kind === "pdf") {
+    const text = textebeneNachUpload(id, file.bytes);
+    if (options.background) options.background(text);
+    else await text;
+  }
   if (options.fields) return { id, duplicate: false };
 
   if (type.kind === "pdf" || type.kind === "xml") {
@@ -489,14 +494,15 @@ export async function uploadDocument(
     }
   }
 
-  if (!extractionAvailable() && type.kind === "pdf") {
+  const ai = await extractionAvailable();
+  if (!ai && type.kind === "pdf") {
     // Ohne KI-Auslesung bleibt der Beleg leer; eine eigene Rechnung lässt sich trotzdem an der Textebene erkennen
     const lines = await pdfTextLines(file.bytes);
     if (lines) await applyOwnInvoiceHint(actor, id, await detectOwnInvoiceFor({ lines }));
     return { id, duplicate: false };
   }
 
-  if (extractionAvailable() && (type.kind === "pdf" || type.kind === "jpeg" || type.kind === "png" || type.kind === "webp")) {
+  if (ai && (type.kind === "pdf" || type.kind === "jpeg" || type.kind === "png" || type.kind === "webp")) {
     // Vorn in die Warteschlange, wie die Liste ihn oben zeigt: Ausgelesen wird dort von oben nach unten
     const { work } = await queueExtraction(actor, [id], { first: true });
     if (options.background) options.background(work);
@@ -621,15 +627,26 @@ export async function bookDocumentIn(tx: Tx, id: string): Promise<void> {
   const vorsteuerAnteil = abziehbarerAnteil(company, doc.vorsteuerAnteil);
   const wirksameBetraege = amounts.map((a) => ({ ...a, vorsteuerAnteil: abziehbarerAnteil(company, a.vorsteuerAnteil ?? vorsteuerAnteil) }));
   const vorsteuerAbzug = wirksameBetraege.some((a) => a.vorsteuerAnteil > 0);
-  await pruefeBuchungsreife(tx, doc, amounts, positionen, company, wirksameBetraege);
+  // Bei § 13b und Erwerb der Tag, an dem die Steuer entsteht (#2137, #2139), wenn sich an ihm buchen lässt;
+  // vor der Prüfung, die die Anlage an diesem Tag prüft; ohne Belegdatum lehnt die Prüfung ab
+  const wunschtag = doc.documentDate ? belegBuchungstag(doc) : null;
+  // Ohne Kreditor bei DATEV-Personenkonten bleibt es bei einer Buchung zum Belegdatum (#2147, ohneKreditor)
+  const tag =
+    wunschtag && wunschtag !== doc.documentDate && (ohneKreditor(doc, company) || (await datumGesperrt(tx, company, wunschtag))) ? doc.documentDate : wunschtag;
+  await pruefeBuchungsreife(tx, doc, amounts, positionen, company, wirksameBetraege, tag);
+  const buchungstag = tag!;
 
   // Je Satz die Beträge vom Beleg übernehmen, nicht nachrechnen: die Steuer steht auf der Rechnung.
   const totals = belegSummen(doc, amounts);
   const asset = belegKategorie(positionen) === "anlage" ? doc.asset : null;
-  const lines = belegZeilen(doc, wirksameBetraege, positionen, company, vorsteuerAnteil, await loadOwnAccountNumbers(tx));
   const now = new Date();
+  // Bar oder privat bezahlt und früher gebucht (#2147): der Beleg gegen Verbindlichkeiten, die Zahlung zum Belegdatum
+  const getrennt = zahlungGetrennt(doc, buchungstag);
+  // Dann parkt er wie über die Bank bezahlt; die Zahlung zum Belegdatum gibt den Rest der Steuer nach § 13b frei (#2182)
+  const wieBank = getrennt ? { ...doc, payment: "bank" as const } : doc;
+  const lines = belegZeilen(wieBank, wirksameBetraege, positionen, company, vorsteuerAnteil, await loadOwnAccountNumbers(tx));
   const entryId = await post(tx, company, {
-    date: doc.documentDate!,
+    date: buchungstag,
     description: `Beleg ${doc.invoiceNumber || doc.filename} · ${doc.supplierName}`,
     sourceType: "document",
     sourceId: id,
@@ -637,7 +654,8 @@ export async function bookDocumentIn(tx: Tx, id: string): Promise<void> {
   });
   // Leistung beim Buchen noch nicht ausgeführt: Die Vorsteuer verlässt das Zwischenkonto im Monat der Ausführung (#693),
   // nicht erst mit der Zahlung. Die Freigabe entsteht als eigene Buchung, damit der Beleg selbst unverändert bleibt.
-  if (leistungNochNichtAusgefuehrt(doc, positionen)) await freigabeAmAusfuehrung(tx, doc, company);
+  if (leistungNochNichtAusgefuehrt(wieBank, positionen)) await freigabeAmAusfuehrung(tx, wieBank, company, getrennt ? doc.documentDate : null);
+  const zahlungId = getrennt ? await belegZahlungBuchen(tx, company, doc, totals.gross) : entryId;
   // Bar aus der Kasse: Zeile im Kassenbuch; lehnt ab, wenn der Bestand dadurch negativ würde
   if (doc.payment === "kasse") {
     await addDocumentCashEntry(tx, {
@@ -645,7 +663,7 @@ export async function bookDocumentIn(tx: Tx, id: string): Promise<void> {
       date: doc.documentDate!,
       gross: totals.gross,
       text: `${doc.supplierName}${doc.invoiceNumber ? ` · ${doc.invoiceNumber}` : ""}`,
-      journalEntryId: entryId,
+      journalEntryId: zahlungId,
     });
   }
   // Vor dem Sperren festhalten: Entwürfe erben, gebuchte Satzzeilen tragen stets die tatsächlich angewandten Werte.
@@ -661,10 +679,11 @@ export async function bookDocumentIn(tx: Tx, id: string): Promise<void> {
       kind: asset.kind,
       method: asset.method,
       account: assetAccount(asset.kind, asset.method, company.kontenrahmen),
-      acquisitionDate: doc.documentDate!,
+      // Mit der Buchung, damit Anlagenkonto und Anlagenverzeichnis im selben Jahr stehen (Erwerb mit später Rechnung, #2139)
+      acquisitionDate: buchungstag,
       // Nicht abziehbare Vorsteuer gehört zu den Anschaffungskosten (§ 9b Abs. 1 EStG).
       cost: totals.net + wirksameBetraege.reduce((sum, a) => sum + a.tax - abziehbareSteuer(a.tax, a.vorsteuerAnteil), 0),
-      ...documentAssetMethod(asset, doc.documentDate!),
+      ...documentAssetMethod(asset, buchungstag),
       documentId: id,
     });
   }
@@ -678,43 +697,6 @@ export async function deleteDocument(actor: string, id: string): Promise<void> {
     return { sha256: doc.sha256, shared: await fileInUse(tx, doc.sha256) };
   });
   if (!shared) await removeFile(sha256);
-}
-
-export async function listDocuments() {
-  return (
-    db
-      .select({
-        id: schema.documents.id,
-        filename: schema.documents.filename,
-        mimeType: schema.documents.mimeType,
-        status: schema.documents.status,
-        extractedBy: schema.documents.extractedBy,
-        extractionStatus: schema.documents.extractionStatus,
-        supplierName: schema.documents.supplierName,
-        invoiceNumber: schema.documents.invoiceNumber,
-        documentDate: schema.documents.documentDate,
-        /** Die eine Kategorie der Positionen (#1975), beim Altbestand die am Beleg; null bei mehreren */
-        category: belegKategorieSql(schema.documents.id, schema.documents.category),
-        /** Eigenes Sachkonto (#270): Nummer und Name statt des Kontos der Kategorie; null ohne eigenes Konto */
-        ownAccount: belegKontoSql(schema.documents.id, schema.documents.ownAccountId),
-        /** Zahl der Positionen bei mehreren Kategorien (#271); 0 = eine Kategorie gilt für den ganzen Beleg */
-        splitCount: belegAufteilungSql(schema.documents.id),
-        gross: schema.documents.gross,
-        currency: schema.documents.currency,
-        externalSource: schema.documents.externalSource,
-        externalId: schema.documents.externalId,
-        lockedAt: schema.documents.lockedAt,
-        uploadedAt: schema.documents.uploadedAt,
-        /** Aus einem Dauerbeleg angelegt */
-        recurringDocumentId: schema.documents.recurringDocumentId,
-        /** Storniert am (#237); der Beleg bleibt gebucht */
-        cancelledOn: schema.documentCancellations.date,
-      })
-      .from(schema.documents)
-      .leftJoin(schema.documentCancellations, eq(schema.documentCancellations.documentId, schema.documents.id))
-      // Nur nach dem Hochladen, der neueste oben: Ändert sich der Status (ausgelesen, gebucht), bleibt die Zeile, wo sie ist (#1735)
-      .orderBy(desc(schema.documents.uploadedAt), desc(schema.documents.id))
-  );
 }
 
 /** Vorsteuer aus gebuchten Belegen eines Monats oder Quartals (nach Belegdatum), für Kz 66; ohne die vorgetragene aus einer Eröffnung */

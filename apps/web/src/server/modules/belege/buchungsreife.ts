@@ -9,6 +9,7 @@ import {
   privatZulaessig,
   satzIssues,
   taxOf,
+  teilleistungenProblem,
   usesUsefulLife,
   ustIdAufbauProblem,
   ustIdProblem,
@@ -22,7 +23,7 @@ import { periodReported } from "../buchhaltung/index.ts";
 import { documentOwnAccountProblems } from "../eigene-konten/index.ts";
 import type { Company } from "../stammdaten/index.ts";
 import { today } from "../../today.ts";
-import { totalsOf } from "./belegbuchung.ts";
+import { belegBuchungstag, totalsOf } from "./belegbuchung.ts";
 import { kursHinweis } from "./kurs.ts";
 import { DocumentError, type Document, type DocumentAmount, type DocumentInput } from "./documents.ts";
 import { belegKategorie, einzigePosition, istEntnahme, privatteil, type Belegposition } from "./positionen.ts";
@@ -122,13 +123,17 @@ function kontierungIssues(doc: Document, amounts: DocumentAmount[], positionen: 
   return [...issues, ...satzIssues(splitLines(positionen), amounts)];
 }
 
-/** Wie bookingIssues, je Hinweis mit dem Feld, an dem er liegt */
+/**
+ * Wie bookingIssues, je Hinweis mit dem Feld, an dem er liegt. `buchungstag`: der Tag, zu dem gebucht und angeschafft
+ * wird; beim Buchen steht er fest (Rückfall auf das Belegdatum, wenn sich am Wunschtag nicht buchen lässt), sonst der Wunschtag.
+ */
 export function bookingIssueList(
   doc: Document,
   amounts: DocumentAmount[],
   todayDate: string,
   positionen: readonly Belegposition[],
   rechtsform?: Rechtsform,
+  buchungstag?: string | null,
 ): BookingIssue[] {
   const issues: BookingIssue[] = [];
   const add = (...texts: string[]) => issues.push(...texts.map((text) => ({ text })));
@@ -157,16 +162,31 @@ export function bookingIssueList(
     // § 13b Abs. 1 und Abs. 2 Nr. 1 UStG: nur sonstige Leistungen und Werklieferungen; Waren sind innergemeinschaftlicher Erwerb (§ 1a UStG) oder Einfuhr
     if (category === "wareneinkauf") add("§ 13b gilt nicht für Wareneinkäufe");
   }
+  const teilleistungen = teilleistungenIssue(doc, foreign);
+  if (teilleistungen) issues.push({ text: teilleistungen, feld: "teilleistungen13b" });
   if (category === "anlage") {
     const net = amounts.reduce((s, a) => s + a.net, 0);
     if (!doc.asset) add("Angaben zur Anlage fehlen");
     else if (doc.privateShare > 0 || positionen.some(istEntnahme)) add("Ein Privatanteil bei Anlagegütern wird nicht unterstützt");
     else if (net <= 0) add("Gutschriften zu Anlagen werden nicht unterstützt");
-    else if (doc.documentDate) {
-      add(...assetIssues(documentScheduleAsset(doc.asset, doc.documentDate, net)));
-    }
+    // Am Tag, an dem Haben die Anlage anschafft: beim Erwerb mit später Rechnung nicht das Belegdatum (#2139)
+    else if (doc.documentDate) add(...assetIssues(documentScheduleAsset(doc.asset, buchungstag ?? belegBuchungstag(doc), net)));
   }
   return issues;
+}
+
+/**
+ * Teilleistungen je Monat (#2182): wie das Schema (teilleistungenProblem), dazu keine Gutschrift (sie berichtigt im
+ * Zeitraum der Änderung, § 17 UStG) und keine Fremdwährung (je Teilleistung gälte der Kurs ihres Monats; Grenze,
+ * docs/belege.md).
+ */
+function teilleistungenIssue(doc: Document, foreign: boolean): string | null {
+  if (!doc.teilleistungen13b) return null;
+  const problem = teilleistungenProblem({ reverseCharge: doc.reverseCharge, von: doc.serviceFrom, bis: doc.serviceTo });
+  if (problem) return problem;
+  if (doc.gross < 0) return "Teilleistungen je Monat gibt es nicht an einer Gutschrift";
+  if (foreign) return "Teilleistungen in Fremdwährung als einzelne Belege erfassen";
+  return null;
 }
 
 /**
@@ -194,8 +214,9 @@ export async function pruefeBuchungsreife(
   positionen: readonly Belegposition[],
   company: Company,
   wirksameBetraege: readonly { vorsteuerAnteil: number }[],
+  buchungstag: string | null,
 ): Promise<void> {
-  const vorab = bookingIssueList(doc, amounts, today(), positionen, company.rechtsform);
+  const vorab = bookingIssueList(doc, amounts, today(), positionen, company.rechtsform, buchungstag);
   const issues = vorab.map((issue) => issue.text);
   const eine = einzigePosition(positionen);
   const category = belegKategorie(positionen);

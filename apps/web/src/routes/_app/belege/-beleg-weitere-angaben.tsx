@@ -1,6 +1,6 @@
 import { CURRENCY_CODE, describeExchangeRate, parseExchangeRate } from "@haben/core";
 import { Field } from "../../../components/Field.tsx";
-import { WeitereAngaben, weitereAngabenKurz } from "../../../components/WeitereAngaben.tsx";
+import { teilleistungenWaehlbar, WeitereAngaben, weitereAngabenKurz } from "../../../components/WeitereAngaben.tsx";
 import type { DocumentFormState } from "./-beleg-zustand.ts";
 import type { Detail } from "./-beleg-vorschau.tsx";
 
@@ -16,6 +16,8 @@ export function BelegWeitereAngaben({ f, data }: { f: DocumentFormState; data: D
     setServiceFrom,
     serviceTo,
     setServiceTo,
+    reverseCharge,
+    teilleistungen13b,
     note,
     setNote,
     currency,
@@ -32,14 +34,17 @@ export function BelegWeitereAngaben({ f, data }: { f: DocumentFormState; data: D
     error,
     touch,
   } = f;
+  const teilleistungen = teilleistungenWaehlbar(reverseCharge, serviceFrom, serviceTo, foreign, f.gross);
   return (
     <WeitereAngaben
-      kurz={weitereAngabenKurz({ currency, ustId: supplierUstId, dueDate, serviceFrom, serviceTo, note })}
+      kurz={weitereAngabenKurz({ currency, ustId: supplierUstId, dueDate, serviceFrom, serviceTo, note, teilleistungen: teilleistungen && teilleistungen13b })}
       offen={weitereOffen}
       onOffen={setWeitereOffen}
     >
       <Field label="USt-IdNr. des Lieferanten">
-        {(control) => <input {...control} value={supplierUstId} onChange={(e) => touch(setSupplierUstId)(e.target.value)} />}
+        {(control) => (
+          <input {...control} value={supplierUstId} onChange={(e) => touch(setSupplierUstId)(e.target.value)} spellCheck={false} autoCapitalize="off" />
+        )}
       </Field>
       <Field label="Fällig am">{(control) => <input {...control} type="date" value={dueDate} onChange={(e) => touch(setDueDate)(e.target.value)} />}</Field>
       <Field label="Leistung von" describedBy="leistung-hint">
@@ -51,6 +56,7 @@ export function BelegWeitereAngaben({ f, data }: { f: DocumentFormState; data: D
       <p className="small" id="leistung-hint" style={{ gridColumn: "1 / -1", margin: 0 }}>
         Zeitraum, auf den sich die Leistung bezieht, wenn er vom Belegdatum abweicht. Bleibt er leer, gilt das Belegdatum.
       </p>
+      {teilleistungen && <Teilleistungen f={f} />}
       <Field label="Währung" describedBy={foreign ? "currency-hint" : undefined} error={error("currency")}>
         {(control) => (
           <>
@@ -96,8 +102,9 @@ export function BelegWeitereAngaben({ f, data }: { f: DocumentFormState; data: D
             </>
           )}
           Beträge unten in {currencyCode || "der Fremdwährung"}, wie auf dem Beleg. Haben rechnet sie mit dem Kurs in Euro um und bucht nur Euro. Lässt du den
-          Kurs leer, nimmt Haben den Umsatzsteuer-Umrechnungskurs des BMF für den Monat der Leistung, ohne Leistungszeitraum, bei einer Leistung nach dem
-          Belegdatum und beim innergemeinschaftlichen Erwerb für den Monat des Belegdatums (§ 16 Abs. 6 UStG), sobald er veröffentlicht ist
+          Kurs leer, nimmt Haben den Umsatzsteuer-Umrechnungskurs des BMF für den Monat der Leistung, ohne Leistungszeitraum oder bei einer Leistung nach dem
+          Belegdatum für den Monat des Belegdatums, beim innergemeinschaftlichen Erwerb für den Monat, in dem die Erwerbsteuer entsteht (§ 16 Abs. 6 UStG),
+          sobald er veröffentlicht ist
           {data.tageskurs ? "; mit gestattetem Tageskurs trägst du Kurs und Kursdatum ein" : ""}. Bei § 13b und beim innergemeinschaftlichen Erwerb wird die
           Steuer aus dem umgerechneten Netto berechnet.
         </span>
@@ -106,5 +113,38 @@ export function BelegWeitereAngaben({ f, data }: { f: DocumentFormState; data: D
         {(control) => <textarea {...control} value={note} onChange={(e) => touch(setNote)(e.target.value)} maxLength={2000} />}
       </Field>
     </WeitereAngaben>
+  );
+}
+
+/**
+ * Häkchen „Teilleistungen je Monat“ bei § 13b mit EU-Leistung über mehrere Monate (#2182): Abo, Wartung oder Miete, Monat
+ * für Monat erbracht. Gesperrt wie die übrigen Felder über das umgebende `fieldset`.
+ */
+function Teilleistungen({ f }: { f: DocumentFormState }) {
+  const { teilleistungen13b, setTeilleistungen13b, error, touch } = f;
+  const fehler = error("teilleistungen13b");
+  return (
+    <div className="checkbox-hinted" style={{ gridColumn: "1 / -1" }}>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={teilleistungen13b}
+          onChange={(e) => touch(setTeilleistungen13b)(e.target.checked)}
+          aria-describedby={fehler ? "teilleistungen-hint teilleistungen-fehler" : "teilleistungen-hint"}
+          aria-invalid={fehler ? true : undefined}
+        />
+        Teilleistungen je Monat (§ 13b Abs. 4 UStG)
+      </label>
+      <span id="teilleistungen-hint" className="field-hint">
+        Für eine Leistung mit einem Preis je Monat, etwa ein Abo oder eine Wartung, auch wenn eine Rechnung mehrere Monate zusammenfasst oder erst später kommt.
+        Haben verteilt Netto und Steuer gleichmäßig und meldet die Steuer jeweils zum Ende eines Monats. Ohne Häkchen entsteht die Steuer mit Ablauf des Monats,
+        in dem die Leistung endet.
+      </span>
+      {fehler && (
+        <span id="teilleistungen-fehler" className="field-error">
+          {fehler}
+        </span>
+      )}
+    </div>
   );
 }

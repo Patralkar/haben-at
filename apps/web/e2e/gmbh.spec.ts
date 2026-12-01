@@ -8,6 +8,7 @@ import { FORM01 } from "@haben/core";
 import { bestaetigen, fragenUeberspringen, faktenZeigen, kundeWaehlen, ueberSchnellsuche } from "./einrichtung.ts";
 import { currentDay, currentYear, vorschauAnheften } from "./daten.ts";
 import { anzahlungsbilanzPruefen } from "./anzahlung-bilanz.ts";
+import { ericSenden, vermerkKarte } from "./elster-senden.ts";
 import { amHandy, perTastaturBisSpalte } from "./handy-tabelle.ts";
 
 /**
@@ -55,7 +56,7 @@ test("Einrichtung als GmbH mit SKR04", async () => {
   await page.getByLabel("E-Mail").fill(USER.email);
   await page.getByLabel(/Passwort/).fill(USER.password);
   await page.getByRole("button", { name: "Konto anlegen" }).click();
-  await page.getByRole("button", { name: "Später" }).click();
+  await page.getByRole("link", { name: "Später" }).click();
   await fragenUeberspringen(page);
 
   // Noch ohne Firmendaten: der Hinweis vor dem Festschreiben steht einmal da, mit einem Link direkt in die Firmendaten (#1254)
@@ -205,7 +206,7 @@ test("Manuelle Buchung: Stammkapital erfassen, prüfen, stornieren", async () =>
   await form.getByLabel("Konto Zeile 2").fill("2900");
   await form.getByLabel("Haben Zeile 2").fill("20.000,00");
   await expect(form).toContainText("Differenz 5.000,00");
-  await form.getByRole("button", { name: "Zeile hinzufügen" }).click();
+  await form.getByRole("button", { name: "+ Zeile" }).click();
   await form.getByLabel("Konto Zeile 3").fill("2900");
   await form.getByLabel("Haben Zeile 3").fill("5.000,00");
   await form.getByRole("button", { name: "Zeile 3 entfernen" }).click();
@@ -269,6 +270,12 @@ test("Jahresabschluss: Bilanz und GuV der Kleinst-GmbH, Vorjahr abschließen", a
   await go(`/abschluss/${year}`);
   await expect(page.getByRole("note")).toContainText("Entwurf für die Steuerberatung");
   await expect(page.getByRole("region", { name: "Offene Punkte" })).toContainText(`Das Jahr ${year} ist noch nicht vorbei.`);
+  // Der Ablauf oben steht bei den offenen Punkten; der nächste Schritt springt zu ihnen (#2115)
+  const ablauf = page.getByRole("region", { name: "Ablauf des Jahresabschlusses" });
+  await expect(ablauf.getByRole("listitem")).toHaveText(["1Offene Punkte klären", "2Steuern", "3Abschließen", "4E-Bilanz senden", "5Hinterlegen"]);
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("1Offene Punkte klären");
+  await expect(ablauf.getByRole("link", { name: /offenen? Punkte? klären/i })).toHaveAttribute("href", "#issues-heading");
+  await expect(ablauf.getByRole("link", { name: "Ausschüttung buchen" })).toHaveCount(0);
   const aktiva = page.getByRole("region", { name: `Aktiva zum 31.12.${year}` });
   await expect(aktiva.getByRole("row", { name: /B\. Umlaufvermögen/ })).toContainText("40.000,00");
   await aktiva.getByRole("button", { name: /B\. Umlaufvermögen/ }).click();
@@ -313,7 +320,7 @@ test("Jahresabschluss: Bilanz und GuV der Kleinst-GmbH, Vorjahr abschließen", a
   // E-Bilanz des abgeschlossenen Jahres: prüfen (ERiC simuliert), im Verlauf
   const ebilanz = page.getByRole("region", { name: `E-Bilanz ${year - 1}` });
   await expect(ebilanz).toContainText("HGB-Taxonomie 6.9");
-  await page.getByRole("form", { name: "E-Bilanz übermitteln" }).getByRole("button", { name: "Nur prüfen" }).click();
+  await (await ericSenden(page, "E-Bilanz übermitteln")).getByRole("button", { name: "Nur prüfen" }).click();
   await expect(page.getByText("ERiC hat die Daten geprüft, keine Fehler.")).toBeVisible();
   await expect(page.getByRole("group", { name: "Verlauf der E-Bilanz" })).toContainText("Prüfung");
   expect(await axe(), `/abschluss/${year - 1}`).toEqual([]);
@@ -339,8 +346,14 @@ test("Hinterlegung: Registerangaben in den Firmendaten, Bilanz des Vorjahres als
   // Ohne Registergericht und Registernummer gibt es keine Datei
   await go(`/abschluss/${year - 1}`);
   const region = page.getByRole("region", { name: regionName(year - 1) });
-  await expect(region).toContainText(`Frist: bis 31.12.${year}`);
-  // Das Register wandelt ein PDF gegen Entgelt um; die Seite nennt Kosten und den Weg übers Webformular
+  await expect(region.getByText(`Frist: bis 31.12.${year}`)).toBeVisible();
+  await expect(region.getByRole("button", { name: "Bilanz als PDF herunterladen" })).toBeVisible();
+  // Was hinterlegt wird und was es kostet, steht zugeklappt (#2115); das Register wandelt ein PDF gegen Entgelt um, die
+  // Seite nennt Kosten und den Weg übers Webformular
+  const kosten = region.getByText(/1,75 Cent je sichtbarem Zeichen/);
+  await expect(kosten).toBeHidden();
+  await region.getByRole("heading", { name: "Was hinterlegt wird und was es kostet" }).click();
+  await expect(kosten).toBeVisible();
   await expect(region).toContainText("1,75 Cent je sichtbarem Zeichen");
   await expect(region).toContainText("Webformular");
   // Gebühren nach dem JVKostG fallen auf jedem Weg an, das Entgelt kommt hinzu (D051, Abschnitte 1 und 2)
@@ -940,7 +953,7 @@ test("Lohn: Gesellschafter-Geschäftsführer anlegen, im laufenden Monat abrechn
   await expect(page.getByText(/Der Zeitraum endet erst am/)).toBeVisible();
   const liste = page.getByRole("table", { name: "Ausfüllliste für Mein ELSTER" });
   await expect(liste.getByRole("row", { name: /laufendes Jahr \(Kz 42\)/ })).toContainText(bmf!.lohnsteuer.replace(".", ""));
-  await page.getByRole("button", { name: "Nur prüfen" }).click();
+  await (await ericSenden(page, "Anmeldung an das Finanzamt")).getByRole("button", { name: "Nur prüfen" }).click();
   await expect(page.getByText("ERiC hat die Daten geprüft, keine Fehler.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Verlauf" })).toContainText("Prüfung OK");
   expect(await axe(), "/lohn/anmeldung").toEqual([]);
@@ -1273,8 +1286,8 @@ test("Anzeige nach Rechtsform: nichts, was es nur im Einzelunternehmen gibt", as
   const jahr = currentYear();
   // Die Herabsetzung rechnet mit Einkommensteuer aus der EÜR; eine GmbH zahlt Körperschaftsteuer (§ 31 KStG)
   await go("/finanzamt");
-  await expect(page.getByRole("button", { name: "Freie Nachricht" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Vorauszahlungen herabsetzen" })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Freie Nachricht" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Vorauszahlungen herabsetzen" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /Einkommensteuer-Vorauszahlungen/ })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Betreff" })).toBeVisible();
   expect(await axe(), "/finanzamt GmbH").toEqual([]);
@@ -1282,7 +1295,22 @@ test("Anzeige nach Rechtsform: nichts, was es nur im Einzelunternehmen gibt", as
   // Belege der vorausgefüllten Steuererklärung gibt es nur für die Einkommensteuer; Privatnutzung bucht eine GmbH nicht
   await go(`/jahreserklaerung/${jahr - 1}`);
   await expect(page.getByRole("heading", { name: /Belege von ELSTER/ })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Abschnitte der Jahreserklärung" }).getByRole("link", { name: "Belege von ELSTER" })).toHaveCount(0);
+  // Statt der Sprungleiste stehen die drei Erklärungen der GmbH in ihrer Reihenfolge, mit dem nächsten Schritt (#2115)
+  const reihenfolge = page.getByRole("region", { name: "Reihenfolge der Erklärungen" });
+  await expect(page.getByRole("navigation", { name: "Abschnitte der Jahreserklärung" })).toHaveCount(0);
+  const eintraege = reihenfolge.getByRole("listitem");
+  await expect(eintraege).toHaveCount(3);
+  await expect(eintraege.nth(0)).toContainText("Umsatzsteuer");
+  await expect(eintraege.nth(1)).toContainText("Körperschaftsteuer");
+  await expect(eintraege.nth(2)).toContainText("Gewerbesteuer");
+  await expect(reihenfolge.getByRole("link", { name: "Belege von ELSTER" })).toHaveCount(0);
+  await expect(reihenfolge.getByRole("link", { name: "Angaben" })).toHaveAttribute("href", "#kapg-angaben");
+  await expect(reihenfolge.getByRole("link", { name: "Verlauf" })).toHaveAttribute("href", "#verlauf");
+  const naechster = reihenfolge.locator("p", { hasText: "Nächster Schritt:" }).getByRole("link");
+  const ziel = await naechster.getAttribute("href");
+  expect(ziel).toMatch(/^#(ust|kst|gewst)$/);
+  await naechster.click();
+  await expect(page.locator(ziel!)).toBeInViewport();
   await expect(page.getByText(/private Kfz-Nutzung/)).toHaveCount(0);
   // Anlage EÜR und Einkommensteuer gibt es für eine Kapitalgesellschaft nicht, auch nicht im Stand der Erklärungen
   await expect(page.getByRole("link", { name: "Anlage EÜR", exact: true })).toHaveCount(0);
@@ -1299,9 +1327,8 @@ test("Anzeige nach Rechtsform: nichts, was es nur im Einzelunternehmen gibt", as
 
   // Pauschalen gibt es nur im Einzelunternehmen, also auch keine Herkunft „Pauschale“ im Journal
   await go("/buchungen");
-  const herkunft = page.getByRole("group", { name: "Herkunft" });
-  await expect(herkunft.getByRole("button", { name: /^Manuell/ })).toBeVisible();
-  await expect(herkunft.getByRole("button", { name: /^Pauschale/ })).toHaveCount(0);
+  const herkunft = page.getByRole("search", { name: "Buchungen filtern" }).getByLabel("Herkunft").locator("option");
+  await expect(herkunft.filter({ hasText: /^Pauschale/ })).toHaveCount(0);
 
   // Aus eigenem Geld bezahlt: bei der GmbH das Verrechnungskonto, keine Privateinlage
   await go("/dauerbelege/neu");
@@ -1431,7 +1458,7 @@ test("BWA der GmbH nach DATEV-Form 01: Forderungsverlust neutral, Zeile bis zum 
   await go(`/auswertungen?jahr=${year}`);
   await page.getByRole("link", { name: "BWA", exact: true }).click();
   await expect(page).toHaveURL(/\/auswertungen\/bwa/);
-  await page.getByLabel("Zeitraum").selectOption("jahr");
+  await page.getByLabel("Zeitraum", { exact: true }).selectOption("jahr");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`BWA ${year}`);
   await expect(page.getByRole("heading", { name: "Kurzfristige Erfolgsrechnung" })).toBeVisible();
   await expect(page.getByText("Eigene Auswertung von Haben nach dem Aufbau der DATEV-Form 01")).toBeVisible();
@@ -1475,7 +1502,7 @@ test("BWA der GmbH nach DATEV-Form 01: Forderungsverlust neutral, Zeile bis zum 
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/konten/6930\\?.*von=${year}-01-01`));
   await expect(page.getByRole("heading", { level: 1 })).toContainText("6930");
-  await expect(page.getByLabel("Zeitraum")).toHaveValue("frei");
+  await expect(page.getByLabel("Zeitraum", { exact: true })).toHaveValue("frei");
   await expect(page.getByRole("table").filter({ hasText: "Forderungsausfall Kunde Ostwind" })).toBeVisible();
 });
 
@@ -1487,13 +1514,94 @@ test("Abgeschlossenes Jahr ohne Steuerrückstellung: Hebesatz und Verlustvorträ
   await expect(fehlen.first()).toBeVisible();
 
   await go(`/abschluss/${year}`);
+  // Im Ablauf ist „Steuern“ wieder dran, „Abschließen“ bleibt erledigt (#2115)
+  const ablauf = page.getByRole("region", { name: "Ablauf des Jahresabschlusses" });
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("2Steuern");
+  await expect(ablauf.getByRole("listitem").nth(2)).toHaveText("Abschließen (erledigt)");
+  await expect(ablauf.getByRole("link", { name: "Hebesatz und Verlustvorträge speichern" })).toHaveAttribute("href", "#steuern-heading");
+  // Nach dem Abschluss nennt der Satz die Ausschüttung, als Link, nicht als eigenen Schritt
+  await expect(ablauf.getByRole("link", { name: "Ausschüttung buchen" })).toHaveAttribute("href", "/ausschuettungen");
   const steuern = page.getByRole("form", { name: "Angaben zur Körperschaft- und Gewerbesteuer" });
   await steuern.getByLabel("Hebesatz der Gemeinde (%)").fill("400");
   await steuern.getByRole("button", { name: "Angaben speichern" }).click();
   await expect(page.getByText("Angaben gespeichert.")).toBeVisible();
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("4E-Bilanz senden");
+  // Die Frist der Hinterlegung steht schon bei der E-Bilanz, falls die Steuerberatung sie abgibt
+  await expect(ablauf).toContainText(`hinterlegen bis 31.12.${year + 1}`);
   // Ohne Rückstellung gibt es keine Sperre: Die Angaben bleiben änderbar
   await expect(steuern.getByRole("button", { name: "Angaben speichern" })).toBeEnabled();
 
   await go(`/jahreserklaerung/${year}`);
   await expect(fehlen).toHaveCount(0);
+});
+
+test("Vermerke (#2174): E-Bilanz außerhalb übermittelt und Bilanz hinterlegt, zurücknehmbar; Körperschaftsteuer von der Steuerberatung", async () => {
+  // Das Vorjahr ist abgeschlossen, Hebesatz gespeichert (Test davor), die E-Bilanz nur geprüft
+  const year = currentYear() - 1;
+  const heute = currentDay();
+  const tag = heute.split("-").reverse().join(".");
+  // Die Frist erledigt der Vermerk auch (fristen.test.ts); hier hat das Vorjahr keine Buchung und deshalb keine Fristen
+  await go(`/abschluss/${year}`);
+  const ablauf = page.getByRole("region", { name: "Ablauf des Jahresabschlusses" });
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("4E-Bilanz senden");
+  await expect(page.locator('[aria-label="Über ERiC senden: E-Bilanz übermitteln"]')).toHaveCount(1);
+  // Ohne eigene Hersteller-ID kann Haben nicht senden: „Schon anders übermittelt?“ steht offen
+  const ebilanzVermerk = page.getByRole("region", { name: "Außerhalb von Haben übermittelt" });
+  await ebilanzVermerk.getByRole("button", { name: "Übermittlung vermerken" }).click();
+  const dialog = page.getByRole("dialog", { name: `E-Bilanz ${year} als übermittelt vermerken` });
+  await expect(dialog.getByLabel("Tag der Übermittlung")).toHaveValue(heute);
+  await dialog.getByLabel("Tag der Übermittlung").fill(`${year}-12-31`);
+  await dialog.getByRole("button", { name: "Vermerken" }).click();
+  // Der Fehler steht am Feld, nicht als Meldung des Servers
+  await expect(dialog.getByLabel("Tag der Übermittlung")).toHaveAccessibleDescription(/Wähle einen Tag vom 01\.01\.\d{4}/);
+  await dialog.getByLabel("Tag der Übermittlung").fill(heute);
+  await dialog.getByLabel("Notiz (optional)").fill("Steuerberatung über DATEV");
+  await dialog.getByRole("button", { name: "Vermerken" }).click();
+  await expect(ebilanzVermerk).toContainText(`Übermittelt am ${tag}`);
+  await expect(ebilanzVermerk).toContainText("Steuerberatung über DATEV");
+  // Der Sendekasten fehlt; vorher stand er als „Über ERiC senden“ da (ohne ERiC zugeklappt)
+  await expect(page.locator('form[aria-label="E-Bilanz übermitteln"], [aria-label="Über ERiC senden: E-Bilanz übermitteln"]')).toHaveCount(0);
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("5Hinterlegen");
+  await expect(ablauf.getByRole("listitem").nth(3)).toHaveText("E-Bilanz senden (erledigt)");
+
+  // Hinterlegt am: Schritt erledigt, der Tag steht statt der Frist
+  const hinterlegung = page.getByRole("region", { name: `Hinterlegung beim Unternehmensregister ${year}` });
+  await hinterlegung.getByRole("button", { name: "Hinterlegung vermerken" }).click();
+  await page
+    .getByRole("dialog", { name: `Bilanz ${year} als hinterlegt vermerken` })
+    .getByRole("button", { name: "Vermerken" })
+    .click();
+  await expect(hinterlegung).toContainText(`Hinterlegt am ${tag}; die Frist bis 31.12.${year + 1} ist damit erledigt.`);
+  await expect(ablauf.getByRole("listitem").nth(4)).toHaveText("Hinterlegen (erledigt)");
+  await expect(ablauf).toContainText("Alle Schritte sind erledigt");
+  expect(await axe(), `/abschluss/${year} mit Vermerken`).toEqual([]);
+
+  // Zurücknehmen nach Rückfrage: erst die Hinterlegung, dann die E-Bilanz; der Ablauf geht jeweils einen Schritt zurück
+  await go(`/abschluss/${year}`);
+  await hinterlegung.getByRole("button", { name: "Vermerk zurücknehmen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Der Schritt „Hinterlegen“ ist dann wieder offen");
+  await bestaetigen(page, "Vermerk zurücknehmen");
+  await expect(hinterlegung.getByRole("button", { name: "Hinterlegung vermerken" })).toBeVisible();
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("5Hinterlegen");
+  await ebilanzVermerk.getByRole("button", { name: "Vermerk zurücknehmen" }).click();
+  await bestaetigen(page, "Vermerk zurücknehmen");
+  await expect(ablauf.locator('[aria-current="step"]')).toHaveText("4E-Bilanz senden");
+  await expect(page.getByRole("button", { name: "Übermittlung vermerken" })).toBeVisible();
+
+  // Körperschaftsteuer, von der Steuerberatung über DATEV abgegeben: ohne Betrag, danach steht sie als abgegeben da
+  await go(`/jahreserklaerung/${year}`);
+  const kst = await vermerkKarte(page, "kst", year);
+  await expect(kst).toContainText("Hat die Steuerberatung die Körperschaftsteuererklärung");
+  await kst.getByRole("button", { name: "Abgabe vermerken" }).click();
+  const kstDialog = page.getByRole("dialog", { name: `Körperschaftsteuererklärung ${year} als abgegeben vermerken` });
+  await expect(kstDialog.getByLabel("Betrag")).toHaveCount(0);
+  await kstDialog.getByLabel("Transferticket").fill("KST123456789");
+  await kstDialog.getByLabel("Begründung").fill("Von der Steuerberatung über DATEV übermittelt.");
+  await kstDialog.getByRole("button", { name: "Vermerken" }).click();
+  await expect(page.getByRole("region", { name: `Abgabe außerhalb von Haben: Körperschaftsteuererklärung ${year}` })).toContainText(`Abgegeben am ${tag}`);
+  await expect(page.getByRole("region", { name: "Reihenfolge der Erklärungen" })).toContainText(`Außerhalb abgegeben am ${tag}`);
+  await expect(
+    page.locator('form[aria-label="Körperschaftsteuererklärung übermitteln"], [aria-label="Über ERiC senden: Körperschaftsteuererklärung übermitteln"]'),
+  ).toHaveCount(0);
+  expect(await axe(), `/jahreserklaerung/${year} mit Vermerk`).toEqual([]);
 });
