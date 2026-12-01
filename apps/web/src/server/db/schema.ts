@@ -24,7 +24,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
-import type { Buyer, Seller } from "@haben/einvoice";
+import type { Buyer, Seller } from "@haben/dokumente";
 import type { BankCsvMapping, ImportMovement, ParsedTransaction, WebOmittedCounts } from "@haben/import";
 import type { LetterheadDesign, OutgoingTaxDetails } from "@haben/core";
 import {
@@ -73,7 +73,8 @@ import {
   PAYMENT_PROVIDER_KEYS,
   RECURRENCE_KEYS,
 } from "@haben/core";
-import type { LstbWerte } from "@haben/core";
+import type { DauerbelegBetrag, LstbWerte } from "@haben/core";
+import { freitexte, positionsText, textebeneVektor } from "./volltext.ts";
 
 export * from "./auth-schema.ts";
 
@@ -243,6 +244,11 @@ export const company = pgTable(
     archiveSearch: boolean("archive_search").notNull().default(true),
     /** Liquiditätsvorschau (#1381): Fällt der erwartete Kontostand darunter, warnen Übersicht und Fristen-Mail; null = keine Warnung */
     mindestbestand: bigint("mindestbestand", { mode: "number" }).$type<Cents>(),
+    /**
+     * Lohn in der Liquiditätsvorschau (#1381): null = automatisch, an, sobald eine nicht stornierte Abrechnung festgeschrieben ist;
+     * true bzw. false ausdrücklich, etwa wenn der Lohn extern abgerechnet und als Beleg gebucht wird
+     */
+    liquiditaetLohn: boolean("liquiditaet_lohn"),
     /**
      * KI-Auslesung (#1735): Warteschlange angehalten, und die Grenzen des Dienstes; null = keine Grenze. Haben schickt die
      * nächste Anfrage erst, wenn sie alle gesetzten Grenzen einhält.
@@ -673,6 +679,26 @@ export const residualTerms = pgTable("residual_terms", {
   data: jsonb("data").$type<Record<string, unknown>>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Vermerke zum Jahresabschluss einer GmbH oder UG (#2174): die E-Bilanz außerhalb von Haben übermittelt (§ 5b EStG, etwa
+ * von der Steuerberatung über DATEV) und die Bilanz beim Unternehmensregister hinterlegt (§ 326 Abs. 2 HGB). Je Jahr und
+ * Art einer, mit Tag. Sie ändern keine Buchung und lassen sich zurücknehmen; jede Änderung steht im Audit-Log.
+ */
+export const abschlussVermerke = pgTable(
+  "abschluss_vermerke",
+  {
+    // Eigene ID statt (Jahr, Art): Das Audit-Log nennt je Zeile die ID (haben_audit)
+    id: uuid("id").primaryKey().defaultRandom(),
+    year: smallint("year").notNull(),
+    art: text("art", { enum: ["ebilanz", "hinterlegung"] }).notNull(),
+    /** Tag der Übermittlung bzw. der Hinterlegung */
+    datum: date("datum", { mode: "string" }).notNull(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("abschluss_vermerke_jahr_art").on(t.year, t.art), check("abschluss_vermerke_art", sql`${t.art} in ('ebilanz', 'hinterlegung')`)],
+);
 
 /** Ein Gesellschafter in einer Ausschüttung: Anteil, Beträge und Kirchensteuerabzugsmerkmal zum Zeitpunkt des Beschlusses */
 export interface AusschuettungEmpfaenger {
@@ -1691,7 +1717,11 @@ export const invoices = pgTable(
     index("invoices_buyer_order_reference_trgm_idx").using("gin", sql`haben_unaccent(${t.buyerOrderReference}) gin_trgm_ops`),
     index("invoices_seller_order_reference_trgm_idx").using("gin", sql`haben_unaccent(${t.sellerOrderReference}) gin_trgm_ops`),
     index("invoices_buyer_name_trgm_idx").using("gin", sql`haben_unaccent(${t.buyer} ->> 'name') gin_trgm_ops`),
+    // Einleitung, Hinweis und Lieferscheinnummer für die Suche (#2075), Ausdruck aus volltext.ts
+    index("invoices_texte_trgm_idx").using("gin", sql`haben_unaccent(${freitexte(t.intro, t.note, t.despatchAdviceReference)}) gin_trgm_ops`),
     index("invoices_gross_search_idx").on(t.gross),
+    // Datum in der Schnellsuche (#1051); ohne Index las jede Datumssuche alle Rechnungen
+    index("invoices_issue_date_search_idx").on(t.issueDate),
     index("invoices_contactId_search_idx").on(t.contactId),
     index("invoices_corrects").on(t.correctsId),
     index("invoices_quote").on(t.quoteId),
@@ -1734,9 +1764,17 @@ export const invoiceLines = pgTable(
     discountAmount: integer("discount_amount").$type<Cents>(),
     /** Arbeits-, Maschinen- und Fahrtkosten (§ 35a EStG, BMF vom 09.11.2016 Rz. 39); ihr Anteil steht unter den Summen (#712) */
     arbeitskosten: boolean("arbeitskosten").notNull().default(false),
+    /** Überschrift über der Position (#2084); leer = keine */
+    heading: text("heading").notNull().default(""),
+    /** Zwischensumme nach der Position: Beträge seit der vorigen (#2084) */
+    subtotalAfter: boolean("subtotal_after").notNull().default(false),
+    /** Einzelpreis, Betrag und Rabatt bleiben auf dem Blatt leer; die E-Rechnung nennt die Position in einer Pauschale (#2084) */
+    hidePrice: boolean("hide_price").notNull().default(false),
   },
   (t) => [
     index("invoice_lines_invoice").on(t.invoiceId),
+    // Positionstext für die Suche (#2075), Ausdruck aus volltext.ts
+    index("invoice_lines_text_trgm_idx").using("gin", sql`haben_unaccent(${positionsText(t)}) gin_trgm_ops`),
     check("invoice_lines_discount", sql`${t.discountPercent} is null or ${t.discountAmount} is null`),
     check("invoice_lines_discount_percent", sql`${t.discountPercent} is null or ${t.discountPercent} between 1 and 10000`),
   ],
@@ -1890,6 +1928,7 @@ export const quotes = pgTable(
     check("quotes_discount_percent", sql`${t.discountPercent} is null or ${t.discountPercent} between 1 and 10000`),
     index("quotes_number_trgm_idx").using("gin", sql`haben_unaccent(${t.number}) gin_trgm_ops`),
     index("quotes_buyer_name_trgm_idx").using("gin", sql`haben_unaccent(${t.buyer} ->> 'name') gin_trgm_ops`),
+    index("quotes_texte_trgm_idx").using("gin", sql`haben_unaccent(${freitexte(t.intro, t.note)}) gin_trgm_ops`),
     index("quotes_gross_search_idx").on(t.gross),
     index("quotes_contactId_search_idx").on(t.contactId),
     // Kreise wie bei `invoices_number_counter` (#1426)
@@ -1924,8 +1963,16 @@ export const quoteLines = pgTable(
     kind: text("kind", { enum: QUOTE_LINE_KINDS }),
     /** Arbeits-, Maschinen- und Fahrtkosten wie bei der Rechnung; geht in die Rechnung aus dem Angebot über (#712) */
     arbeitskosten: boolean("arbeitskosten").notNull().default(false),
+    /** Überschrift über der Position (#2084); leer = keine */
+    heading: text("heading").notNull().default(""),
+    /** Zwischensumme nach der Position: Beträge seit der vorigen (#2084) */
+    subtotalAfter: boolean("subtotal_after").notNull().default(false),
+    /** Einzelpreis, Betrag und Rabatt bleiben auf dem Blatt leer; die E-Rechnung nennt die Position in einer Pauschale (#2084) */
+    hidePrice: boolean("hide_price").notNull().default(false),
   },
   (t) => [
+    index("quote_lines_quote").on(t.quoteId),
+    index("quote_lines_text_trgm_idx").using("gin", sql`haben_unaccent(${positionsText(t)}) gin_trgm_ops`),
     check("quote_lines_discount", sql`${t.discountPercent} is null or ${t.discountAmount} is null`),
     check("quote_lines_discount_percent", sql`${t.discountPercent} is null or ${t.discountPercent} between 1 and 10000`),
     check("quote_lines_kind", sql`${t.kind} is null or ${t.kind} in ('optional', 'alternative')`),
@@ -2200,6 +2247,9 @@ export const journalEntries = pgTable(
         "verrechnung",
         // Freigabe der Vorsteuer im Monat der Ausführung (#693): eigene Buchung neben der des Belegs, Quelle ist der Beleg
         "freigabe",
+        // Zahlung eines bar oder privat bezahlten Belegs, der zum Tag der Steuerentstehung gegen Verbindlichkeiten gebucht
+        // ist (#2147): Verbindlichkeiten an Kasse bzw. Privateinlage zum Belegdatum, Quelle ist der Beleg
+        "belegzahlung",
       ],
     }).notNull(),
     sourceId: uuid("source_id").notNull(),
@@ -2280,8 +2330,16 @@ export const recurringDocuments = pgTable(
     payment: text("payment", { enum: ["bank", "privat", "kasse"] })
       .notNull()
       .default("bank"),
+    /**
+     * Privatanteil in Prozent aus der Zeit vor den Positionen (#1975). Seit der Datenmigration in dauerbelege-positionen.ts
+     * 0 und nicht mehr gelesen: Den Privatanteil trägt eine Zeile `privatentnahme` in `amounts`.
+     */
     privateShare: smallint("private_share").$type<Prozent>().notNull().default(0),
-    amounts: jsonb("amounts").$type<{ taxRate: BasisPoints; net: Cents; tax: Cents }[]>().notNull(),
+    /**
+     * Positionen der Vorlage (#1975): Satz, Netto und Steuer je Zeile, dazu Kategorie und Beschreibung. Ohne Kategorie
+     * gilt die Kategorie der Vorlage.
+     */
+    amounts: jsonb("amounts").$type<DauerbelegBetrag[]>().notNull(),
     /** Das Dokument weist die Umsatzsteuer gesondert aus (Dauerrechnung, Vertrag mit Steuerbetrag); sonst keine Vorsteuer */
     taxShown: boolean("tax_shown").notNull().default(false),
     /**
@@ -2342,6 +2400,21 @@ export const extractionStatusEnum = pgEnum("extraction_status", ["keine", "laeuf
 export const documentsExtractionQueueSeq = pgSequence("documents_extraction_queue_seq");
 
 /**
+ * Anthropic-API-Schlüssel für die KI-Auslesung, in der Oberfläche eingetragen, genau eine Zeile (id = 1). Gilt nur,
+ * solange die Umgebung keinen Anbieter vorgibt (extraction-config.ts). Der Schlüssel steht verschlüsselt in
+ * `ciphertext`, das haben_audit auslässt.
+ */
+export const extractionKey = pgTable(
+  "extraction_key",
+  {
+    id: smallint("id").primaryKey().default(1),
+    ciphertext: bytea("ciphertext").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("extraction_key_single_row", sql`${t.id} = 1`)],
+);
+
+/**
  * Belege (Eingangsrechnungen, Quittungen). Die Datei liegt im Dateisystem unter ihrem SHA-256;
  * Beträge in Cent, Gutschriften negativ. Beim Buchen gesperrt.
  */
@@ -2389,6 +2462,13 @@ export const documents = pgTable(
     net: integer("net").$type<Cents>().notNull().default(0),
     tax: integer("tax").$type<Cents>().notNull().default(0),
     gross: integer("gross").$type<Cents>().notNull().default(0),
+    /**
+     * Gesamt laut Beleg (#1975) in Belegwährung, bei Fremdwährung also wie original_net nicht in Euro; leer = kein Abgleich.
+     * Vorbelegt aus KI-Auslesung und E-Rechnung (BT-112). Nur zum Abgleich: Der Rest (restLautBeleg) ist Gesamt minus
+     * Brutto der Positionen, gebucht wird immer die Summe der Positionen. bigint wie original_net (HUF, JPY). Ohne
+     * Standardwert, damit ältere Siegel gültig bleiben.
+     */
+    statedGross: bigint("stated_gross", { mode: "number" }).$type<Cents>(),
     /** Bei Kategorie „anlage“: Angaben für die Anlage, die beim Buchen entsteht */
     asset: jsonb("asset").$type<{ name: string; kind: AssetKind; method: AssetMethod; usefulLifeMonths: number | null }>(),
     /** Beim Buchen festgehalten: false ohne Vorsteuerabzug (Kleinunternehmer, Firmenvorgabe oder am Beleg), dann ist die Steuer Teil des Aufwands */
@@ -2408,6 +2488,13 @@ export const documents = pgTable(
      * Zahlungsstand abgeleitet. Nur an Gutschriften (negativer Beleg).
      */
     erstattetBezahltes: boolean("erstattet_bezahltes").notNull().default(false),
+    /**
+     * Teilleistungen je Monat bei § 13b Abs. 1 UStG (#2182): Die Leistung über mehrere Monate besteht aus monatlichen
+     * Teilleistungen (§ 13 Abs. 1 Nr. 1 Buchst. a Satz 2 und 3 UStG, UStAE 13.4); Haben verteilt Netto und Steuer
+     * gleichmäßig und gibt die Steuer je Teilleistung zum Monatsende frei. Ausdrückliche Angabe; ohne sie entsteht die
+     * Steuer mit Ablauf des Monats, in dem die Leistung endet. Bestehende Belege bleiben ohne.
+     */
+    teilleistungen13b: boolean("teilleistungen_13b").notNull().default(false),
     /**
      * § 13b (eu, drittland) oder innergemeinschaftlicher Erwerb (ig_erwerb, § 1a UStG): Die Steuer schuldest du selbst.
      * Die Beträge tragen die selbst berechnete Steuer, gezahlt wird nur netto (gross = net).
@@ -2443,7 +2530,9 @@ export const documents = pgTable(
     index("documents_supplier_name_trgm_idx").using("gin", sql`haben_unaccent(${t.supplierName}) gin_trgm_ops`),
     index("documents_invoice_number_trgm_idx").using("gin", sql`haben_unaccent(${t.invoiceNumber}) gin_trgm_ops`),
     index("documents_filename_trgm_idx").using("gin", sql`haben_unaccent(${t.filename}) gin_trgm_ops`),
+    index("documents_note_trgm_idx").using("gin", sql`haben_unaccent(${t.note}) gin_trgm_ops`),
     index("documents_gross_search_idx").on(t.gross),
+    index("documents_document_date_search_idx").on(t.documentDate),
     index("documents_extraction_queue_idx").on(t.extractionQueuePosition).where(sql`${t.extractionQueuePosition} is not null`),
     check("documents_private_share_range", sql`${t.privateShare} between 0 and 100`),
     check("documents_vorsteuer_anteil_range", sql`${t.vorsteuerAnteil} between 0 and 10000`),
@@ -2544,8 +2633,64 @@ export const documentSplits = pgTable(
      * Siegel ohne die Spalte gültig bleiben.
      */
     originalNet: bigint("original_net", { mode: "number" }).$type<Cents>(),
+    /**
+     * Position desselben Belegs, zu der diese gehört (#1975, docs/adr/positionen-parent-id.md). Heute nur ein
+     * Privatanteil (CHECK): die Position, von der er abgespalten ist. Gespeichert bleibt der Betrag; den Prozentsatz
+     * rechnet die Ansicht aus Anteil und Ausgangsposition. Höchstens ein Anteil je Position, die Ausgangsposition gehört
+     * selbst zu keiner und ist keine Entnahme, beide haben denselben Satz (Trigger haben_check_split_parent_id, 0368).
+     * Wird die Ausgangsposition gelöscht, bleibt der Anteil als gewöhnliche Entnahme stehen: Ein Verweis darf keine
+     * Beträge mitnehmen. Ohne Standardwert, damit ältere Siegel gültig bleiben.
+     */
+    parentId: uuid("parent_id").references((): AnyPgColumn => documentSplits.id, { onDelete: "set null" }),
   },
-  (t) => [uniqueIndex("document_splits_position").on(t.documentId, t.position)],
+  (t) => [
+    uniqueIndex("document_splits_position").on(t.documentId, t.position),
+    index("document_splits_description_trgm_idx").using("gin", sql`haben_unaccent(${t.description}) gin_trgm_ops`),
+    uniqueIndex("document_splits_parent_id").on(t.parentId),
+    check(
+      "document_splits_parent_id_entnahme",
+      sql`${t.parentId} is null or (${t.category} is not distinct from 'privatentnahme' and ${t.parentId} <> ${t.id})`,
+    ),
+  ],
+);
+
+/**
+ * Ausgelesener Text von Dateien für die Suche (#2160, docs/adr/suche-pdf-text.md). Abgeleitet und neu erzeugbar, deshalb
+ * außerhalb jedes Siegels. Je Quelle eine Spalte mit Fremdschlüssel, genau eine gesetzt: Mit der Datei geht auch ihr
+ * Text, gefunden wird nichts Verwaistes. Quellen sind Belege und die Dateien des Umzugsarchivs.
+ */
+export const fileTexts = pgTable(
+  "file_texts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id")
+      .unique()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    /** Datei eines Belegs aus dem Umzug, auch das Original-PDF einer daraus übernommenen Rechnung */
+    lexofficeVoucherFileId: uuid("lexoffice_voucher_file_id")
+      .unique()
+      .references(() => lexofficeVoucherFiles.id, { onDelete: "cascade" }),
+    /** Datei eines Auftragsdokuments aus dem Umzug */
+    legacyOrderFileId: uuid("legacy_order_file_id")
+      .unique()
+      .references(() => legacyOrderFiles.id, { onDelete: "cascade" }),
+    /**
+     * Herkunft des Texts, eine offene Liste (`HERKUNFT_TEXTEBENE`, später etwa die KI-Auslesung): Eine neue Herkunft
+     * braucht keine Migration bestehender Einträge
+     */
+    source: text("source").notNull(),
+    /** Leer bei einem Scan ohne Textebene; eine andere Herkunft darf ihn später füllen, Text aus der Textebene geht vor */
+    text: text("text"),
+    /** Mehr als 50 Seiten oder 1 MB Text: Der Rest fehlt in der Suche */
+    truncated: boolean("truncated").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("file_texts_text_tsv_idx").using("gin", textebeneVektor(t.text)),
+    check("file_texts_eine_quelle", sql`num_nonnulls(${t.documentId}, ${t.lexofficeVoucherFileId}, ${t.legacyOrderFileId}) = 1`),
+    check("file_texts_source", sql`${t.source} <> ''`),
+  ],
 );
 
 /** Bankkonten; der Import ordnet Umsätze über die IBAN zu. */
@@ -2603,6 +2748,60 @@ export const bankImports = pgTable("bank_imports", {
   csvMapping: jsonb("csv_mapping").$type<BankCsvMapping>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Zugang zur Selling Partner API von Amazon (Geld › Verbindungen, #1947), genau eine Zeile: Client-ID, Client-Secret
+ * und Refresh-Token einer selbst autorisierten privaten App, zusammen verschlüsselt
+ */
+export const amazonSpConnections = pgTable(
+  "amazon_sp_connections",
+  {
+    /** Es gibt genau einen Zugang; der feste Wert hält es dabei */
+    id: text("id").primaryKey().default("amazon"),
+    /** Letzte Zeichen der Client-ID für die Anzeige */
+    keyHint: text("key_hint").notNull().default(""),
+    /** Client-ID, Client-Secret und Refresh-Token als JSON: AES-256-GCM */
+    ciphertext: bytea("ciphertext").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("amazon_sp_connections_id", sql`${t.id} = 'amazon'`)],
+);
+
+/** Ergebnis eines Settlement Reports im Protokoll; abgeschlossen sind nur uebernommen und fremdwaehrung */
+export const AMAZON_REPORT_ERGEBNISSE = ["uebernommen", "fremdwaehrung", "kein_konto", "mehrdeutig", "fehler"] as const;
+export type AmazonReportErgebnis = (typeof AMAZON_REPORT_ERGEBNISSE)[number];
+
+/**
+ * Protokoll der Amazon-Abrechnungen (#1947): eine Zeile je übernommener Abrechnung (Datei oder Abruf) und je Versuch
+ * des Abrufs ohne Übernahme. Nur anhängen. Eine Report-ID ist höchstens einmal abgeschlossen (Teilindex).
+ */
+export const amazonSettlementReports = pgTable(
+  "amazon_settlement_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Report-ID bei Amazon; leer beim Dateiimport */
+    reportId: text("report_id"),
+    settlementId: text("settlement_id"),
+    marketplace: text("marketplace"),
+    currency: text("currency"),
+    periodFrom: date("period_from", { mode: "string" }),
+    periodTo: date("period_to", { mode: "string" }),
+    ergebnis: text("ergebnis", { enum: AMAZON_REPORT_ERGEBNISSE }).notNull(),
+    /** Grund bei fehler, kein_konto und mehrdeutig */
+    meldung: text("meldung"),
+    bankAccountId: uuid("bank_account_id").references(() => bankAccounts.id, { onDelete: "restrict" }),
+    bankImportId: uuid("bank_import_id").references(() => bankImports.id, { onDelete: "restrict" }),
+    quelle: text("quelle", { enum: ["api", "datei"] }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("amazon_settlement_reports_abgeschlossen").on(t.reportId).where(sql`${t.ergebnis} in ('uebernommen', 'fremdwaehrung')`),
+    check("amazon_settlement_reports_ergebnis", sql`${t.ergebnis} in ('uebernommen', 'fremdwaehrung', 'kein_konto', 'mehrdeutig', 'fehler')`),
+    check("amazon_settlement_reports_quelle", sql`${t.quelle} in ('api', 'datei')`),
+    check("amazon_settlement_reports_api", sql`(${t.quelle} = 'api') = (${t.reportId} is not null)`),
+    check("amazon_settlement_reports_import", sql`(${t.ergebnis} = 'uebernommen') = (${t.bankImportId} is not null and ${t.bankAccountId} is not null)`),
+  ],
+);
 
 export type BankConnectionAccount = {
   /** Kennung des Kontos bei Enable Banking, gilt für die Dauer der Zustimmung; bei FinTS die IBAN */
@@ -3993,6 +4192,9 @@ export const lexofficeVouchers = pgTable(
   (t) => [
     index("lexoffice_vouchers_date").on(t.date),
     index("lexoffice_vouchers_number").on(t.number),
+    // Belegnummer der DATEV-Buchung ohne Leerzeichen (datevVoucherFound in datev-belegnummer.ts), Ausdruck genau wie dort (#2050)
+    index("lexoffice_vouchers_number_normalized").on(sql`lower(regexp_replace(${t.number}, '\\s+', '', 'g'))`),
+    index("lexoffice_vouchers_source").on(t.source),
     index("lexoffice_vouchers_number_trgm_idx").using("gin", sql`haben_unaccent(${t.number}) gin_trgm_ops`),
     index("lexoffice_vouchers_contact_name_trgm_idx").using("gin", sql`haben_unaccent(${t.contactName}) gin_trgm_ops`),
     index("lexoffice_vouchers_remark_trgm_idx").using("gin", sql`haben_unaccent(${t.remark}) gin_trgm_ops`),
@@ -4126,8 +4328,8 @@ export const legacyFileStates = pgTable(
     /** Lauf, der den Stand festgestellt hat; null bei der Bestätigung durch eine Person */
     importId: uuid("import_id").references(() => lexofficeImports.id),
     state: text("state", { enum: LEGACY_FILE_STATES }).notNull(),
-    /** Welche Datei: pdf, xml oder anhang (Datei eines Belegs) */
-    role: text("role", { enum: ["pdf", "xml", "anhang"] }),
+    /** Welche Datei: pdf, xml, anhang (Datei eines Belegs) oder vorlage (Datei der Vorlage eines wiederkehrenden Belegs, #472) */
+    role: text("role", { enum: ["pdf", "xml", "anhang", "vorlage"] }),
     /** Kennung der Datei in der Quelle (sevDesk: Document-ID), soweit bekannt */
     sourceFileId: text("source_file_id"),
     /** Fehlergrund bzw. Herkunft der Bestätigung */
@@ -4259,6 +4461,10 @@ export const recurringInvoices = pgTable(
           taxRate: BasisPoints;
           /** § 35a EStG (#712); fehlt bei Vorlagen von vor dem Feld */
           arbeitskosten?: boolean;
+          /** Überschrift, Zwischensumme und ausgeblendeter Preis auf dem Blatt (#2084); fehlen bei Vorlagen von vor den Feldern */
+          heading?: string;
+          subtotalAfter?: boolean;
+          hidePrice?: boolean;
         }[]
       >()
       .notNull(),
@@ -4386,7 +4592,7 @@ export const backupStatus = pgTable(
     bytes: bigint("bytes", { mode: "number" }),
     /** Zusammenfassung oder Fehlermeldung */
     message: text("message").notNull().default(""),
-    /** Ziel der Sicherung (RESTIC_REPOSITORY ohne Zugangsdaten), für Einstellungen → Export und die Verfahrensdokumentation; null bei älteren Images */
+    /** Ziel der Sicherung (RESTIC_REPOSITORY ohne Zugangsdaten), für Einstellungen → Prüfung und Betrieb und die Verfahrensdokumentation; null bei älteren Images */
     target: text("target"),
   },
   (t) => [check("backup_status_kind", sql`${t.kind} in ('backup', 'restore_check')`), index("backup_status_kind_at").on(t.kind, t.at)],
@@ -4539,6 +4745,16 @@ export interface PayslipMitarbeiter {
   lohn: LohnStammdaten;
 }
 
+/**
+ * Zeitraum, in dem Haben für eine Person keinen Lohn abrechnet (#2100): extern abgerechnet, etwa nach dem Wechsel zur
+ * Kanzlei, oder ruhend wie Elternzeit und unbezahlter Urlaub. Monate als JJJJ-MM, bis null für offen.
+ */
+export interface LohnVermerk {
+  von: string;
+  bis: string | null;
+  grund: "extern" | "ruhend";
+}
+
 /** Stammdaten der Mitarbeiter; änderbar, jede Änderung im Audit-Log. Abrechnungen halten ihren Stand selbst fest */
 export const employees = pgTable(
   "employees",
@@ -4593,6 +4809,8 @@ export const employees = pgTable(
     eintritt: date("eintritt", { mode: "string" }).notNull(),
     austritt: date("austritt", { mode: "string" }),
     iban: text("iban").notNull().default(""),
+    /** Monate ohne Lohn in Haben, nach Beginn geordnet und ohne Überschneidung (saveLohnVermerke) */
+    lohnVermerke: jsonb("lohn_vermerke").$type<LohnVermerk[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

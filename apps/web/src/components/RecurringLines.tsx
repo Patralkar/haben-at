@@ -8,14 +8,19 @@ import {
   parseEuro,
   parseQuantity,
   RECURRING_PLACEHOLDERS,
+  lineSubtotals,
 } from "@haben/core";
 import type { ReactNode } from "react";
 import { positionsSchluessel } from "../lib/editor-lines.ts";
 import { unitOptions } from "../lib/units.ts";
+import { SortableBlock, SortableList, useSortableList } from "../lib/use-sortable-list.tsx";
 import { ArbeitskostenField, LineArbeitskosten, useArbeitskostenSchalter } from "./ArbeitskostenField.tsx";
 import { FormattedTextarea } from "./FormattedTextarea.tsx";
 import { Icon } from "./Icon.tsx";
 import { LineAmount, LineCell } from "./LineCell.tsx";
+import { aloneInBundle, LineHeading, LineHiddenPrice, lineLayoutActions, type LineLayoutState, LineSubtotal } from "./LineLayout.tsx";
+import { MoreActionsMenu } from "./MoreActionsMenu.tsx";
+import { PositionGriff } from "./PositionGriff.tsx";
 import { type PositionsMeldung, PositionsMeldungen, zellenAttribute } from "./PositionsFehler.tsx";
 
 /* Positionen einer Vorlage für wiederkehrende Rechnungen (RecurringForm.tsx) */
@@ -32,9 +37,13 @@ export type RecurringLine = {
   taxRate: Rate;
   /** § 35a EStG (#712); fehlt bei Vorlagen von vor dem Feld */
   arbeitskosten?: boolean;
+  /** Überschrift, Zwischensumme und ausgeblendeter Preis auf dem Blatt (#2084); fehlen bei Vorlagen von vor den Feldern */
+  heading?: string;
+  subtotalAfter?: boolean;
+  hidePrice?: boolean;
 };
 
-export interface LineState {
+export interface LineState extends LineLayoutState {
   key: number;
   description: string;
   /** Mehrzeilige Beschreibung unter der Bezeichnung */
@@ -61,6 +70,9 @@ export const lineState = (line: RecurringLine): LineState => ({
   unitPrice: line.unitPrice ? formatDecimal(line.unitPrice) : "",
   taxRate: line.taxRate,
   arbeitskosten: line.arbeitskosten ?? false,
+  heading: line.heading ? line.heading : null,
+  subtotalAfter: line.subtotalAfter ?? false,
+  hidePrice: line.hidePrice ?? false,
 });
 
 /** Neue Position mit Einheit und Steuersatz der letzten */
@@ -74,9 +86,19 @@ export const newLine = (last: LineState | undefined): LineState => ({
   unitPrice: "",
   taxRate: last?.taxRate ?? 1900,
   arbeitskosten: false,
+  heading: null,
+  subtotalAfter: false,
+  hidePrice: false,
 });
 
-export type ParsedLine = RecurringLine & { itemNumber: string; arbeitskosten: boolean; valid: boolean };
+export type ParsedLine = RecurringLine & {
+  itemNumber: string;
+  arbeitskosten: boolean;
+  heading: string;
+  subtotalAfter: boolean;
+  hidePrice: boolean;
+  valid: boolean;
+};
 
 /** Position mit gelesenen Zahlen; ohne Steuerausweis (special) immer 0 % */
 export function parseLine(line: LineState, special: boolean): ParsedLine {
@@ -91,6 +113,9 @@ export function parseLine(line: LineState, special: boolean): ParsedLine {
     unitPrice: unitPrice ?? 0,
     taxRate: special ? (0 as Rate) : line.taxRate,
     arbeitskosten: line.arbeitskosten,
+    heading: line.heading?.trim() ?? "",
+    subtotalAfter: line.subtotalAfter,
+    hidePrice: line.hidePrice,
     valid: quantity !== null && quantity > 0 && unitPrice !== null && line.description.trim() !== "",
   };
 }
@@ -104,16 +129,32 @@ type RowProps = {
   units: readonly string[];
   /** Fehler je Feld der Position aus der Prüfung beim Speichern */
   meldung: PositionsMeldung;
+  /** Ohne weitere Position fehlt „Entfernen“, eine Vorlage braucht eine (DESIGN.md, Gesperrte Knöpfe) */
   removable: boolean;
+  /** Griff zum Verschieben vorn in der Zeile (#358); null, solange es nur eine Position gibt */
+  griff: ReactNode;
   /** Auswahl „Material oder Arbeit“ zeigen (§ 35a EStG) */
   arbeitskosten: boolean;
+  /** Zwischensumme nach der Position (#2084), NaN solange eine Position davor unvollständig ist; fehlt = keine */
+  subtotal?: number | null;
+  /** In der E-Rechnung allein in ihrer Pauschale (#2084) */
+  alone?: boolean;
   update: (patch: Partial<LineState>) => void;
   remove: () => void;
 };
 
-function LineTitle({ line, index, update, arbeitskosten, meldung }: Pick<RowProps, "line" | "index" | "update" | "arbeitskosten" | "meldung">) {
+function LineTitle({
+  line,
+  index,
+  update,
+  arbeitskosten,
+  meldung,
+  griff,
+}: Pick<RowProps, "line" | "index" | "update" | "arbeitskosten" | "meldung" | "griff">) {
+  const klassen = ["line-title", arbeitskosten && "with-kind", griff && "with-griff"].filter(Boolean).join(" ");
   return (
-    <div className={arbeitskosten ? "line-title with-kind" : "line-title"}>
+    <div className={klassen}>
+      {griff}
       <input
         className="line-item"
         placeholder="Art.-Nr."
@@ -186,10 +227,11 @@ function LineNumbers({ line, index, special, units, update, meldung }: Pick<RowP
 }
 
 export function RecurringLineRow(props: RowProps) {
-  const { line, parsed: p, index, amountLabel, arbeitskosten, meldung, removable, update, remove } = props;
+  const { line, parsed: p, index, amountLabel, arbeitskosten, meldung, removable, subtotal, alone, update, remove } = props;
   return (
     <div className="line-row">
-      <LineTitle line={line} index={index} update={update} arbeitskosten={arbeitskosten} meldung={meldung} />
+      {line.heading !== null && <LineHeading index={index} value={line.heading} onChange={(heading) => update({ heading })} />}
+      <LineTitle line={line} index={index} update={update} arbeitskosten={arbeitskosten} meldung={meldung} griff={props.griff} />
       <FormattedTextarea
         className="line-detail"
         rows={line.detail ? Math.min(6, line.detail.split("\n").length) : 1}
@@ -202,11 +244,16 @@ export function RecurringLineRow(props: RowProps) {
       <LineNumbers {...props} />
       <LineAmount label={amountLabel}>{p.valid ? formatEuro(lineAmount(p.quantity, p.unitPrice)) : "–"}</LineAmount>
       <div className="line-actions">
-        <button type="button" className="icon-btn" aria-label={`Position ${index + 1} entfernen`} disabled={!removable} onClick={remove}>
-          <Icon name="close" size={16} />
-        </button>
+        {removable && (
+          <button type="button" className="btn btn-ghost btn-icon btn-danger" aria-label={`Position ${index + 1} entfernen`} onClick={remove}>
+            <Icon name="close" size={16} />
+          </button>
+        )}
+        <MoreActionsMenu label={`Gliederung von Position ${index + 1}`} items={lineLayoutActions(line, update)} ghost />
       </div>
+      {line.hidePrice && <LineHiddenPrice quote={false} alone={alone ?? false} />}
       <PositionsMeldungen meldung={meldung} lineKey={line.key} />
+      {line.subtotalAfter && <LineSubtotal amount={subtotal ?? null} />}
     </div>
   );
 }
@@ -228,6 +275,10 @@ export function RecurringPositions(props: {
   const updateLine = (key: number, patch: Partial<LineState>) => setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   // § 35a EStG (#712), dieselbe Regel wie im Rechnungseditor
   const [arbeitskosten, setArbeitskosten] = useArbeitskostenSchalter(lines, setLines);
+  // Zwischensummen wie auf dem Blatt (#2084); eine unvollständige Position macht ihre Summe unbestimmt (NaN, angezeigt als „–“)
+  const subtotals = lineSubtotals(props.parsed, (p) => (p.valid ? lineAmount(p.quantity, p.unitPrice) : Number.NaN));
+  const alone = aloneInBundle(props.parsed);
+  const sortierung = useSortableList({ items: lines, keyOf: (line) => line.key, setItems: setLines });
   return (
     <section className="card" aria-labelledby="recurring-lines">
       <h2 id="recurring-lines">Positionen</h2>
@@ -240,22 +291,34 @@ export function RecurringPositions(props: {
         <div className="num">{props.amountLabel}</div>
         <div />
       </div>
-      {lines.map((line, index) => (
-        <RecurringLineRow
-          key={line.key}
-          line={line}
-          parsed={props.parsed[index]!}
-          index={index}
-          special={props.special}
-          amountLabel={props.amountLabel}
-          units={props.units}
-          meldung={(feld) => props.error(positionsSchluessel(line.key, feld))}
-          removable={lines.length > 1}
-          arbeitskosten={arbeitskosten}
-          update={(patch) => updateLine(line.key, patch)}
-          remove={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-        />
-      ))}
+      <SortableList list={sortierung}>
+        {sortierung.blocks.map((block) => {
+          const index = block.start;
+          const line = lines[index]!;
+          return (
+            <SortableBlock key={block.id} list={sortierung} block={block}>
+              {(griff) => (
+                <RecurringLineRow
+                  line={line}
+                  parsed={props.parsed[index]!}
+                  index={index}
+                  special={props.special}
+                  amountLabel={props.amountLabel}
+                  units={props.units}
+                  meldung={(feld) => props.error(positionsSchluessel(line.key, feld))}
+                  removable={lines.length > 1}
+                  griff={lines.length > 1 ? <PositionGriff list={sortierung} block={block} griff={griff} /> : null}
+                  arbeitskosten={arbeitskosten}
+                  subtotal={subtotals[index] ?? null}
+                  alone={alone.has(index)}
+                  update={(patch) => updateLine(line.key, patch)}
+                  remove={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                />
+              )}
+            </SortableBlock>
+          );
+        })}
+      </SortableList>
       <div className="actions">
         <button type="button" className="btn btn-dashed" onClick={() => setLines((prev) => [...prev, newLine(prev.at(-1))])}>
           <Icon name="plus" size={16} /> Position hinzufügen
@@ -264,7 +327,7 @@ export function RecurringPositions(props: {
       {props.fuss}
       <ArbeitskostenField checked={arbeitskosten} onChange={setArbeitskosten} />
       <p className="small muted" style={{ margin: 0 }}>
-        Platzhalter in Einleitung, Beschreibung, Text zur Position und Hinweis:{" "}
+        Platzhalter in Einleitung, Überschrift, Beschreibung, Text zur Position und Hinweis:{" "}
         {Object.entries(RECURRING_PLACEHOLDERS)
           .map(([key, label]) => `${key} (${label})`)
           .join(", ")}

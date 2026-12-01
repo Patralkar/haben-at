@@ -7,14 +7,14 @@ import { elsterClient, elsterMode } from "./modules/elster/index.ts";
 import { env } from "./env.ts";
 import { withLogComponent } from "./log-kontext.ts";
 import { type Job, recordJobRun } from "./metriken.ts";
-import { applyPublishedRates, runDueDauerbelege, runDueInboxFetch } from "./modules/belege/index.ts";
+import { applyPublishedRates, runDueDauerbelege, runDueInboxFetch, runDueTextebene } from "./modules/belege/index.ts";
 import { runDueExchangeRates } from "./modules/stammdaten/index.ts";
 import { runDueFristenMails, runDuePostfachFetch } from "./modules/finanzamt/index.ts";
 import { mindestbestandHinweis } from "./modules/liquiditaet/index.ts";
 import { applyPublishedRatesToDrafts, runDueBaseRate, runDueRecurring } from "./modules/rechnungen/index.ts";
 import { runDueEtsySyncs } from "./modules/etsy/index.ts";
 import { runDueStoreSyncs } from "./modules/stores/index.ts";
-import { runDueUstIdPruefung } from "./modules/umsatzsteuer/index.ts";
+import { runDueFreigaben, runDueUstIdPruefung } from "./modules/umsatzsteuer/index.ts";
 import { runDuePspSyncs } from "./modules/zahlungsdienstleister/index.ts";
 import { today } from "./today.ts";
 
@@ -196,6 +196,16 @@ const JOBS: ScheduledJob[] = [
     },
   },
   {
+    // Umbuchungen vom Parkkonto in ein späteres Jahr bucht Haben erst an ihrem Tag, datiert auf diesen Tag (#2201)
+    task: "tax_releases",
+    label: "Freigaben zur Ausführung",
+    run: async () => {
+      const result = await runDueFreigaben(today());
+      if (result.gebucht > 0) console.log(`Freigaben zur Ausführung: ${result.gebucht} gebucht`);
+      return warnAll(result.fehler);
+    },
+  },
+  {
     // USt-IdNrn. aus Rechnungen beim BZSt bestätigen, höchstens einmal am Tag; vor der Erinnerung, damit eine ungültige Nummer gleich in der Mail steht
     task: "vat_id_check",
     label: "USt-IdNrn. beim BZSt",
@@ -213,6 +223,17 @@ const JOBS: ScheduledJob[] = [
       const result = await runDueFristenMails(today(), new Date(), () => mindestbestandHinweis(today()));
       if (result?.sent) console.log(`Fristen-Erinnerung: ${result.sent} Frist(en) per E-Mail erinnert`);
       return true;
+    },
+  },
+  {
+    // Zuletzt: Nach einem Umzug mit vielen PDFs liest der erste Lauf bis zu zehn Minuten, die übrigen Jobs warten nicht darauf
+    task: "document_texts",
+    label: "Textebene der PDFs",
+    run: async () => {
+      const result = await runDueTextebene();
+      if (result.ausgelesen > 0) console.log(`Textebene der PDFs: ${result.ausgelesen} PDFs für die Suche ausgelesen`);
+      if (result.ohneWerkzeug) console.warn("Textebene der PDFs: pdftotext fehlt (poppler-utils), nichts ausgelesen");
+      return !result.ohneWerkzeug;
     },
   },
 ];

@@ -5,10 +5,14 @@ import { DarlehenFelder, darlehenWahlFuer, type DarlehenOptionen, type DarlehenW
 import { KategorieFelder, kategorieWahlFuer, type KategorieOptionen, type KategorieWahl } from "../../components/KategorieFelder.tsx";
 import { useSubmitCheck } from "../../lib/use-submit-check.ts";
 import { Field } from "../../components/Field.tsx";
+import { Icon } from "../../components/Icon.tsx";
 import { DARLEHEN_OPTION, type Data, type Detail, KATEGORIE_OPTION, STEUER_OPTION, itemLabel, itemTarget } from "./-bank-daten.ts";
 import { ReassignmentField, reassignmentError, reassignmentId } from "./-bank-wiederzuordnung.tsx";
 
 export type SplitTarget = Detail["splitCandidates"][number];
+
+/** Höchstzahl der Teile, wie `splitSchema` in server/modules/bank/allocation.ts */
+const MAX_TEILE = 20;
 
 type SplitTargetPart =
   | { kind: "invoice"; invoiceId: string; amount: number }
@@ -164,6 +168,41 @@ function SplitTargetField({
   );
 }
 
+/** Weitere Angaben eines Teils je nach Ziel: Steuerart und Jahr, Darlehen oder Kategorie; über die ganze Breite der Zeile */
+function ZielFelder({
+  row,
+  amount,
+  optionen,
+  jahrFehler,
+  update,
+}: {
+  row: SplitRow;
+  amount: number | null;
+  optionen: { steuer: SteuerOptionen; darlehen: DarlehenOptionen; kategorie: KategorieOptionen };
+  jahrFehler: string | undefined;
+  update: (patch: Partial<SplitRow>) => void;
+}) {
+  if (row.target === "steuer")
+    return (
+      <div style={{ gridColumn: "1 / -1" }}>
+        <SteuerFelder options={optionen.steuer} value={row.steuer} onChange={(steuer) => update({ steuer })} jahrFehler={jahrFehler} />
+      </div>
+    );
+  if (row.target === "darlehen")
+    return (
+      <div style={{ gridColumn: "1 / -1" }}>
+        <DarlehenFelder options={optionen.darlehen} value={row.darlehen} onChange={(darlehen) => update({ darlehen })} />
+      </div>
+    );
+  if (row.target === "kategorie")
+    return (
+      <div style={{ gridColumn: "1 / -1" }}>
+        <KategorieFelder options={optionen.kategorie} value={row.kategorie} amount={amount} onChange={(kategorie) => update({ kategorie })} />
+      </div>
+    );
+  return null;
+}
+
 /** Splitbuchung: den offenen Teil eines Umsatzes auf mehrere Ziele verteilen, Vorzeichen wie auf dem Konto */
 export function SplitForm({
   tx,
@@ -245,7 +284,7 @@ export function SplitForm({
             {(control) => (
               <input
                 {...control}
-                className="mono"
+                className="amount"
                 inputMode="decimal"
                 value={row.amount}
                 placeholder="-0,00"
@@ -254,17 +293,16 @@ export function SplitForm({
               />
             )}
           </Field>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={`Teil ${index + 1} entfernen`}
-            disabled={rows.length <= 2}
-            onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
+          {rows.length > 2 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-danger"
+              aria-label={`Teil ${index + 1} entfernen`}
+              onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          )}
           {sources.length > 0 && (
             <div style={{ gridColumn: "1 / -1" }}>
               <ReassignmentField
@@ -277,42 +315,30 @@ export function SplitForm({
               />
             </div>
           )}
-          {row.target === "steuer" && (
-            <div style={{ gridColumn: "1 / -1" }}>
-              <SteuerFelder
-                options={steuerOptionen}
-                value={row.steuer}
-                onChange={(steuer) => update(row.key, { steuer })}
-                jahrFehler={error(`jahr-${row.key}`)}
-              />
-            </div>
-          )}
-          {row.target === "darlehen" && (
-            <div style={{ gridColumn: "1 / -1" }}>
-              <DarlehenFelder options={darlehenOptionen} value={row.darlehen} onChange={(darlehen) => update(row.key, { darlehen })} />
-            </div>
-          )}
-          {row.target === "kategorie" && (
-            <div style={{ gridColumn: "1 / -1" }}>
-              <KategorieFelder
-                options={kategorieOptionen}
-                value={row.kategorie}
-                amount={parsed[index] ?? null}
-                onChange={(kategorie) => update(row.key, { kategorie })}
-              />
-            </div>
-          )}
+          <ZielFelder
+            row={row}
+            amount={parsed[index] ?? null}
+            optionen={{ steuer: steuerOptionen, darlehen: darlehenOptionen, kategorie: kategorieOptionen }}
+            jahrFehler={error(`jahr-${row.key}`)}
+            update={(patch) => update(row.key, patch)}
+          />
         </div>
       ))}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <button
-          type="button"
-          className="btn btn-dashed"
-          disabled={rows.length >= 20}
-          onClick={() => setRows((prev) => [...prev, { key: nextSplitKey++, target: "", amount: rest !== 0 ? signed(rest) : "", ...start }])}
-        >
-          + Teil
-        </button>
+        {/* Bei der Höchstzahl steht die Grenze an der Stelle des Knopfs (DESIGN.md, Gesperrte Knöpfe) */}
+        {rows.length < MAX_TEILE ? (
+          <button
+            type="button"
+            className="btn btn-dashed"
+            onClick={() => setRows((prev) => [...prev, { key: nextSplitKey++, target: "", amount: rest !== 0 ? signed(rest) : "", ...start }])}
+          >
+            + Teil
+          </button>
+        ) : (
+          <p className="small muted" style={{ margin: 0 }}>
+            Höchstens {MAX_TEILE} Teile.
+          </p>
+        )}
         <span className="small" aria-live="polite">
           {rest === 0 ? "Teile ergeben den Umsatz." : `Noch zu verteilen: ${signed(rest)} €`}
         </span>

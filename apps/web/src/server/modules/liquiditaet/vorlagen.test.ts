@@ -16,6 +16,7 @@ describe.skipIf(!testDatabaseUrl)("Liquiditätsvorschau: Dauerbelege und wiederk
   let wiederkehrend: typeof import("./wiederkehrend.ts");
   let kontext: typeof import("./kontext.ts");
   let vorschau: typeof import("./vorschau.ts");
+  let umstellung: typeof import("../../db/dauerbelege-positionen.ts");
 
   beforeAll(async () => {
     sql = await setupTestDb();
@@ -24,6 +25,7 @@ describe.skipIf(!testDatabaseUrl)("Liquiditätsvorschau: Dauerbelege und wiederk
     wiederkehrend = await import("./wiederkehrend.ts");
     kontext = await import("./kontext.ts");
     vorschau = await import("./vorschau.ts");
+    umstellung = await import("../../db/dauerbelege-positionen.ts");
   }, 30_000);
 
   afterAll(async () => {
@@ -49,6 +51,8 @@ describe.skipIf(!testDatabaseUrl)("Liquiditätsvorschau: Dauerbelege und wiederk
               '2026-01-01', ${String(felder.next ?? "2026-12-01")}, ${(felder.end as string | undefined) ?? null}, ${Number(felder.dueDays ?? 0)},
               ${"b".repeat(64)}, 'vertrag.pdf', 'application/pdf', 1)
       returning id`;
+    // Mit `privateShare` eine Vorlage aus der Zeit vor den Positionen: so, wie sie nach dem Update liegt (#1975)
+    await umstellung.dauerbelegeAufPositionen(sql);
     return row!.id;
   }
 
@@ -89,6 +93,23 @@ describe.skipIf(!testDatabaseUrl)("Liquiditätsvorschau: Dauerbelege und wiederk
     });
     const posten = await dauerbelege.dauerbelegPosten(await kontext.ladeKontext("2026-11-20", "13w"));
     expect(posten.find((p) => p.quelle.id === abo && p.datum === "2026-12-01")).toMatchObject({ betrag: 1_190, steuer: { betrag: -190, datum: "2026-12-01" } });
+  });
+
+  it("Vorlage mit Positionen (#1975): Vorsteuer nur aus den betrieblichen Positionen, die Entnahmezeile zieht nichts ab", async () => {
+    await firma(sql, { kontenrahmen: "SKR03", versteuerung: "ist" });
+    const telefon = await dauerbeleg("Telefon", {
+      category: "telefon",
+      taxShown: true,
+      next: "2026-12-01",
+      end: "2026-12-31",
+      amounts: [
+        { taxRate: 1900, net: 3_000, tax: 570, category: "telefon", description: "Telefon betrieblich" },
+        { taxRate: 1900, net: 1_000, tax: 190, category: "privatentnahme", description: "25 % privat" },
+      ],
+    });
+    const posten = await dauerbelege.dauerbelegPosten(await kontext.ladeKontext("2026-11-20", "13w"));
+    // Gezahlt wird der ganze Betrag, abgezogen nur die 5,70 € der betrieblichen Position, wie die Buchung (Konto 1576)
+    expect(posten.filter((p) => p.quelle.id === telefon)).toEqual([expect.objectContaining({ betrag: 4_760, steuer: { betrag: -570, datum: "2026-12-01" } })]);
   });
 
   it.each([

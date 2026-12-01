@@ -142,6 +142,10 @@ const PATHS = {
   pin: <path d="M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8" />,
   expand: <path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  /** Als Artikel speichern: Lesezeichen */
+  bookmark: <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />,
+  /** Belege hochladen: Pfeil aus der Ablage nach oben */
+  upload: <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />,
   alert: (
     <>
       <path d="M12 3l9.5 17h-19z" />
@@ -167,6 +171,19 @@ const PATHS = {
       <circle cx="19" cy="12" r="1.2" fill="currentColor" />
     </>
   ),
+  /** Griff zum Verschieben einer Zeile: zwei Spalten mit je drei Punkten */
+  grip: (
+    <>
+      <circle cx="9" cy="6" r="1.2" fill="currentColor" />
+      <circle cx="15" cy="6" r="1.2" fill="currentColor" />
+      <circle cx="9" cy="12" r="1.2" fill="currentColor" />
+      <circle cx="15" cy="12" r="1.2" fill="currentColor" />
+      <circle cx="9" cy="18" r="1.2" fill="currentColor" />
+      <circle cx="15" cy="18" r="1.2" fill="currentColor" />
+    </>
+  ),
+  "arrow-up": <path d="M12 19V5M6 11l6-6 6 6" />,
+  "arrow-down": <path d="M12 5v14M6 13l6 6 6-6" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;

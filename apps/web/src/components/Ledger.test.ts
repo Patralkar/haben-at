@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-router", () => ({
   }) =>
     createElement("a", { href: `${to.replace("$id", params?.id ?? "")}${search ? `?${new URLSearchParams(search)}` : ""}${hash ? `#${hash}` : ""}` }, children),
 }));
-import { BuchungLink, BuchungLinks, type Vorgang, vorgangZurHerkunft, VorgangLink } from "./Ledger.tsx";
+import { BuchungLink, BuchungLinks, herkunftOptionen, type Vorgang, vorgangZumBeleg, vorgangZurHerkunft, VorgangLink } from "./Ledger.tsx";
 
 describe("Herkunft einer Buchung öffnet den Vorgang (Journal und Kontenblatt)", () => {
   const buchung = { sourceId: "q1", invoiceId: null, documentId: null, transactionId: null };
@@ -27,6 +27,8 @@ describe("Herkunft einer Buchung öffnet den Vorgang (Journal und Kontenblatt)",
   it("Rechnung, Beleg und Anlage führen auf ihre Detailseite", () => {
     expect(vorgangZurHerkunft({ ...buchung, sourceType: "invoice" })).toEqual({ to: "/rechnungen/$id", id: "q1" });
     expect(vorgangZurHerkunft({ ...buchung, sourceType: "document" })).toEqual({ to: "/belege/$id", id: "q1" });
+    // Zahlung eines bar oder privat bezahlten Belegs (#2147): Quelle ist der Beleg
+    expect(vorgangZurHerkunft({ ...buchung, sourceType: "belegzahlung" })).toEqual({ to: "/belege/$id", id: "q1" });
     expect(vorgangZurHerkunft({ ...buchung, sourceType: "asset" })).toEqual({ to: "/anlagen/$id", id: "q1" });
   });
 
@@ -107,5 +109,34 @@ describe("Von Rechnung, Beleg und Bankumsatz zur Buchung (#1855)", () => {
 
   it("ohne Buchung nichts", () => {
     expect(renderToStaticMarkup(createElement(BuchungLinks, { buchungen: [] }))).toBe("");
+  });
+});
+
+describe("Herkünfte in der Auswahl über dem Journal (#1974)", () => {
+  it("nennt nur die Herkünfte des Monats, in fester Reihenfolge", () => {
+    expect(herkunftOptionen({ kasse: 3, invoice: 2, manuell: 4 }, undefined)).toEqual(["invoice", "kasse", "manuell"]);
+  });
+
+  it("behält die gewählte Herkunft, auch wenn der Monat keine Buchung damit hat", () => {
+    expect(herkunftOptionen({ invoice: 2 }, "lohn")).toEqual(["invoice", "lohn"]);
+  });
+
+  it("hat ohne Buchungen keine Herkunft", () => {
+    expect(herkunftOptionen({}, undefined)).toEqual([]);
+  });
+});
+
+describe("Zuordnung unter „Zugeordnet“ führt zu Rechnung oder Beleg (#2187)", () => {
+  it("Rechnung, auch die Rücklastschrift, die als Zahlung auf die Rechnung gespeichert ist; die Rechnung geht vor", () => {
+    expect(vorgangZumBeleg({ invoiceId: "r1", documentId: null })).toEqual({ to: "/rechnungen/$id", id: "r1" });
+    expect(vorgangZumBeleg({ invoiceId: "r1", documentId: "b1" })).toEqual({ to: "/rechnungen/$id", id: "r1" });
+  });
+
+  it("Beleg", () => {
+    expect(vorgangZumBeleg({ invoiceId: null, documentId: "b1" })).toEqual({ to: "/belege/$id", id: "b1" });
+  });
+
+  it("Buchungsarten ohne Beleg (Privat, Gebühren, Kursdifferenz, Direkt) bleiben Text", () => {
+    expect(vorgangZumBeleg({ invoiceId: null, documentId: null })).toBeNull();
   });
 });

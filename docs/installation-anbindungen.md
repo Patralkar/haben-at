@@ -69,7 +69,7 @@ Warum ein Skript statt nur QEMU: `worker.sh` setzt vorher `ulimit -s unlimited`.
 
 ## KI-Auslesung (Anthropic)
 
-Optional. Ist `ANTHROPIC_API_KEY` gesetzt, liest Haben Belege, die keine E-Rechnung sind, mit Claude aus:
+Optional. Ist `ANTHROPIC_API_KEY` gesetzt, liest Haben Belege, die keine E-Rechnung sind, mit Claude aus. Ohne die Variable trägst du den Schlüssel in Haben unter **Einstellungen › KI-Assistenten und API** ein ([Erste Schritte](einrichtung.md#ki-auslesung-von-belegen)); ist sie gesetzt, gilt nur sie. Mit Podman:
 
 ```sh
 read -rs KEY   # Schlüssel einfügen, Enter; so landet er nicht in der Shell-Historie
@@ -197,6 +197,10 @@ Was an Enable Banking geht: beim Verbinden die gewählte Bank und die Rückleitu
 ## PayPal-Abruf
 
 Der Abruf der PayPal-Umsätze braucht auf dem Server nichts Eigenes: keine Umgebungsvariable und kein Secret für PayPal. Die Zugangsdaten verschlüsselt Haben wie alle anderen mit dem vorhandenen Schlüssel der Installation; wechselst du ihn, musst du sie neu eintragen. Client-ID und Secret der PayPal-App trägst du in Haben ein (Bank › Konto verbinden › Zahlungsdienstleister hinzufügen, siehe [PayPal-Umsätze über die API](bank-zahlungsdienstleister.md#paypal-umsätze-über-die-api)); sie liegen verschlüsselt in der Datenbank. Der Server muss `api-m.paypal.com` (Sandbox: `api-m.sandbox.paypal.com`) auf Port 443 erreichen.
+
+## Amazon-Abruf
+
+Der Abruf der Amazon-Abrechnungen braucht auf dem Server nichts Eigenes: keine Umgebungsvariable und kein Secret. Client-ID, Client-Secret und Refresh-Token trägst du in Haben ein (Geld › Verbindungen › Amazon-Abrechnungen, siehe [Amazon-Abrechnungen über die SP-API](bank-zahlungsdienstleister.md#amazon-abrechnungen-über-die-sp-api)); sie liegen mit dem Schlüssel der Installation verschlüsselt in der Datenbank. Wechselst du den Schlüssel, musst du sie neu eintragen. Der Server muss `api.amazon.com`, `sellingpartnerapi-eu.amazon.com` und die Report-Dateien unter `*.s3.eu-west-1.amazonaws.com` bzw. `*.s3-eu-west-1.amazonaws.com` auf Port 443 erreichen.
 
 ## Stripe-Abruf
 

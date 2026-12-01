@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   bankStand,
   type Data,
+  filterGesetzt,
+  fortschrittText,
   type Detail,
   fortschrittArt,
   hatMarktplatzKonto,
@@ -9,11 +11,11 @@ import {
   naechsteSchritte,
   naechstenOffenenZiel,
   nextOpenAfter,
-  offenerEntwurf,
   offenText,
   type Posten,
   restAngebot,
-  suchziel,
+  umsatzGrenzeText,
+  umsatzZaehler,
 } from "./-bank-daten.ts";
 
 // Rechnung über 119,00 €, Korrektur über −23,80 €, der Kunde zahlt 95,20 € (#1398)
@@ -134,46 +136,6 @@ describe("Knopf „Nächsten offenen“ (#1253)", () => {
   });
 });
 
-describe("Suchfeld (#1253)", () => {
-  it("hält Getipptes, bis es in der Adresse steht", () => {
-    expect(offenerEntwurf("miet", "")).toBe("miet");
-    expect(offenerEntwurf("miete", "miet")).toBe("miete");
-    expect(offenerEntwurf("", "miete")).toBe("");
-  });
-
-  it("hält nichts mehr, sobald die Suche übernommen ist, sonst setzte das Feld eine von „Nächsten offenen“ geleerte Suche wieder ein", () => {
-    const entwurf = offenerEntwurf("miete", "miete");
-    expect(entwurf).toBeNull();
-    expect(offenerEntwurf(entwurf, "")).toBeNull();
-  });
-
-  // Während der Loader läuft, steht die Suche der Navigation schon in `location`; `initial` und `resolvedLocation` sind noch die alten
-  const ort = (suche?: string, pathname = "/bank") => ({ pathname, search: { suche } });
-  const laeuft = (alt: string | undefined, neu: string | undefined) => suchziel({ location: ort(neu), resolvedLocation: ort(alt) }, alt ?? "");
-
-  it("schickt Gelöschtes und Zurückgetipptes ab, während die vorige Suche noch lädt", () => {
-    expect(offenerEntwurf("m", laeuft("", "m"))).toBeNull();
-    expect(offenerEntwurf("", laeuft("", "m"))).toBe("");
-    expect(offenerEntwurf("miete", laeuft("miete", "mietee"))).toBe("miete");
-    expect(offenerEntwurf("miete", laeuft("miete", undefined))).toBe("miete");
-    expect(offenerEntwurf("mietee", laeuft("", "miete"))).toBe("mietee");
-  });
-
-  it("folgt „Nächsten offenen“ und Browser-Zurück schon während des Ladens", () => {
-    expect(laeuft("miete", undefined)).toBe("");
-    expect(laeuft(undefined, "miete")).toBe("miete");
-  });
-
-  it("behält die Suche beim Wechsel auf eine andere Seite und vor dem ersten Laden", () => {
-    expect(suchziel({ location: ort(undefined, "/belege"), resolvedLocation: ort("miete") }, "miete")).toBe("miete");
-    expect(suchziel({ location: ort("miete"), resolvedLocation: undefined }, "miete")).toBe("miete");
-  });
-
-  it("schickt eine Suche aus der Adresse ohne Tippen nicht ab", () => {
-    expect(offenerEntwurf(null, "miete")).toBeNull();
-  });
-});
-
 describe("Fortschritt und leere Liste (#1253)", () => {
   it("zeigt den Zähler, solange etwas offen ist, auch ohne Import", () => {
     expect(fortschrittArt(3, true)).toBe("offen");
@@ -212,6 +174,69 @@ describe("Fortschritt und leere Liste (#1253)", () => {
 
   it("zeigt keinen Text, solange die Liste Umsätze hat", () => {
     expect(leereListeText("alle", 5, 0, true)).toBeNull();
+  });
+});
+
+describe("Filterleiste der Umsatzliste (#1974)", () => {
+  const konto = (id: string, transactionCount: number) => ({ id, transactionCount }) as unknown as Data["accounts"][number];
+  const accounts = [konto("giro", 10), konto("tagesgeld", 2)];
+  const ohneGrenze = { grenze: null, transactions: [] };
+
+  it("zählt die Zeilen der Liste von allen Umsätzen des gewählten Kontos", () => {
+    expect(umsatzZaehler({ allAccounts: false, accounts, accountId: "giro", ...ohneGrenze }, 10)).toBe("10 Umsätze");
+    expect(umsatzZaehler({ allAccounts: false, accounts, accountId: "giro", ...ohneGrenze }, 9)).toBe("9 von 10 Umsätzen");
+  });
+
+  it("zählt in „Alle Konten“ die Umsätze aller Konten", () => {
+    expect(umsatzZaehler({ allAccounts: true, accounts, accountId: null, ...ohneGrenze }, 3)).toBe("3 von 12 Umsätzen");
+  });
+
+  it("zählt an der Grenze der Liste Umsätze wie der Satz darunter: alle Treffer von allen Umsätzen, ohne Zahlung und Gebühr zusammenzufassen", () => {
+    const mitGebuehren = [{ id: "stripe", transactionCount: 511, transactionTotal: 1021 }] as unknown as Data["accounts"];
+    const stripe = { allAccounts: false, accounts: mitGebuehren, accountId: "stripe", transactions: Array.from({ length: 500 }) };
+    expect(umsatzZaehler({ ...stripe, grenze: { treffer: 1021, partner: false } }, 260)).toBe("1.021 Umsätze");
+    expect(umsatzZaehler({ ...stripe, grenze: { treffer: 1020, partner: false } }, 260)).toBe("1.020 von 1.021 Umsätzen");
+    // Unter der Grenze zählen die Zeilen
+    expect(umsatzZaehler({ ...stripe, ...ohneGrenze }, 260)).toBe("260 von 511 Umsätzen");
+  });
+
+  it("zählt im Filter „Vorschlag“ an der Grenze die geladenen Umsätze, wie der Satz „Angezeigt sind die ersten 500 Umsätze“", () => {
+    const mitGebuehren = [{ id: "stripe", transactionCount: 511, transactionTotal: 1021 }] as unknown as Data["accounts"];
+    const vorschlag = {
+      allAccounts: false,
+      accounts: mitGebuehren,
+      accountId: "stripe",
+      grenze: { treffer: null, partner: false },
+      transactions: Array.from({ length: 500 }),
+    };
+    expect(umsatzZaehler(vorschlag, 260)).toBe("500 von 1.021 Umsätzen");
+  });
+
+  it("nennt unter der Liste die ersten Umsätze, mit nachgeladenen Partnern die gezeigten und warum es mehr als Zeilen sind (#2248)", () => {
+    expect(umsatzGrenzeText(500, { treffer: 1021, partner: false })).toBe(
+      "Angezeigt sind die ersten 500 von 1.021 Umsätzen. Suche und Filter finden auch die übrigen.",
+    );
+    expect(umsatzGrenzeText(999, { treffer: 1021, partner: true })).toBe(
+      "Angezeigt sind 999 von 1.021 Umsätzen; Zahlung und Gebühr stehen in einer Zeile. Suche und Filter finden auch die übrigen.",
+    );
+    expect(umsatzGrenzeText(1000, { treffer: null, partner: true })).toBe(
+      "Angezeigt sind 1.000 Umsätze; Zahlung und Gebühr stehen in einer Zeile. Suche und Filter finden auch die übrigen.",
+    );
+  });
+
+  it("nennt die offenen nicht noch einmal im Filter „Offen“, dort stehen sie schon im Chip und im Zähler", () => {
+    expect(fortschrittText(undefined, 9)).toBeNull();
+    expect(fortschrittText("offen", 9)).toBeNull();
+    expect(fortschrittText("alle", 9)).toBe("9 Umsätze noch offen");
+    expect(fortschrittText("zugeordnet", 1)).toBe("1 Umsatz noch offen");
+  });
+
+  it("hält „Offen“ ohne Suche für ungefiltert, wie die Seite ohne Adresse startet", () => {
+    expect(filterGesetzt(undefined, undefined)).toBe(false);
+    expect(filterGesetzt("offen", "")).toBe(false);
+    expect(filterGesetzt("offen", "Miete")).toBe(true);
+    expect(filterGesetzt("alle", undefined)).toBe(true);
+    expect(filterGesetzt("vorschlag", undefined)).toBe(true);
   });
 });
 

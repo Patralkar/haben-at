@@ -1,5 +1,6 @@
 import { AUFLADUNG, type DirectBooking, type OffeneKorrektur, zahlungMitKorrektur, type ZahlungMitKorrektur } from "@haben/core";
 import { aufladungWahl, type KategorieWahl } from "../../components/KategorieFelder.tsx";
+import { grenzeText, zaehlerText } from "../../components/ListenFilter.tsx";
 import type { getBankOverview } from "../../server/functions/bank.ts";
 import { today as todayInGermany } from "../../server/today.ts";
 import type { AufzuhebendeZuordnung } from "../../components/ZuordnungAufheben.tsx";
@@ -164,17 +165,50 @@ export function bankStand(konten: readonly Pick<Data["accounts"][number], "openC
   return { offen: konten.reduce((summe, konto) => summe + konto.openCount, 0), hatUmsaetze: konten.some((konto) => konto.hasTransactions) };
 }
 
-type Ort = { pathname: string; search: { suche?: unknown } };
+export const UMSATZ_WOERTER = ["Umsatz", "Umsätze", "Umsätzen"] as const;
 
-/** Suche der Adresse, zu der der Router gerade geht, auch solange sie noch lädt; beim Verlassen der Seite die bisherige */
-export function suchziel({ location, resolvedLocation }: { location: Ort; resolvedLocation?: Ort }, initial: string): string {
-  if (location.pathname !== resolvedLocation?.pathname) return initial;
-  return typeof location.search.suche === "string" ? location.search.suche : "";
+/**
+ * Satz unter der Liste an ihrer Grenze. Sind Partner von Zahlung und Gebühr nachgeladen (#2248), zeigt die Liste mehr als
+ * die ersten 500 Umsätze in weniger Zeilen: dann ohne „die ersten“ und mit dem Grund für die Zahl.
+ */
+export function umsatzGrenzeText(gezeigt: number, grenze: NonNullable<Data["grenze"]>): string {
+  if (!grenze.partner) return grenzeText(gezeigt, grenze.treffer, UMSATZ_WOERTER);
+  const zahl = (n: number) => n.toLocaleString("de-DE");
+  const anzahl = grenze.treffer === null ? `${zahl(gezeigt)} Umsätze` : `${zahl(gezeigt)} von ${zahl(grenze.treffer)} Umsätzen`;
+  return `Angezeigt sind ${anzahl}; Zahlung und Gebühr stehen in einer Zeile. Suche und Filter finden auch die übrigen.`;
 }
 
-/** Getippte, noch nicht übernommene Suche; `null`, sobald sie in der Adresse steht. Danach gilt die Adresse, auch wenn „Nächsten offenen“ sie leert */
-export function offenerEntwurf(entwurf: string | null, suche: string): string | null {
-  return entwurf === suche ? null : entwurf;
+/**
+ * Zähler der Filterleiste (#1974): Zeilen der Liste von allen Umsätzen der gezeigten Konten. An der Grenze der Liste
+ * (`grenze` aus `listenGrenze`) zählt er wie der Satz darunter Umsätze, ohne Zahlung und Gebühr zusammenzufassen: alle
+ * Treffer oder, im Filter „Vorschlag“ ohne bekannte Zahl, die geladenen
+ */
+export function umsatzZaehler(
+  data: Pick<Data, "allAccounts" | "accounts" | "accountId" | "grenze"> & { transactions: readonly unknown[] },
+  zeilen: number,
+): string {
+  const konten = gezeigteKonten(data);
+  if (data.grenze)
+    return zaehlerText(
+      data.grenze.treffer ?? data.transactions.length,
+      konten.reduce((summe, konto) => summe + konto.transactionTotal, 0),
+      UMSATZ_WOERTER,
+    );
+  return zaehlerText(
+    zeilen,
+    konten.reduce((summe, konto) => summe + konto.transactionCount, 0),
+    UMSATZ_WOERTER,
+  );
+}
+
+/** Weicht die Liste vom Start der Seite ab (Filter „Offen“, keine Suche)? Dann bietet die leere Liste „Filter zurücksetzen“ */
+export function filterGesetzt(filter: string | undefined, suche: string | undefined): boolean {
+  return (filter ?? "offen") !== "offen" || Boolean(suche);
+}
+
+/** Zahl der offenen über der Liste (#1253), nicht im Filter „Offen“: Dort steht sie schon im Chip und im Zähler der Filterleiste */
+export function fortschrittText(filter: string | undefined, offen: number): string | null {
+  return (filter ?? "offen") === "offen" ? null : offenText(offen);
 }
 
 /** Zähler über der Umsatzliste (#1253); die Zahl ist die am Filter „Offen“ */

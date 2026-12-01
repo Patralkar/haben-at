@@ -1,4 +1,4 @@
-import { computeUstva, formatDecimal, formatEuro, parseEuro, parsePeriodKey, periodKey, periodLabel } from "@haben/core";
+import { computeUstva, formatDecimal, formatEuro, parseEuro, parsePeriodKey, periodKey, periodLabel, type VatPeriod } from "@haben/core";
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Icon } from "../../../components/Icon.tsx";
@@ -10,12 +10,14 @@ import { formatLongDate } from "../../../lib/format.ts";
 import { getVatPeriod } from "../../../server/functions/vat.ts";
 import type { Notice } from "../../../lib/use-action.ts";
 import { usePruefungBeimSpeichern } from "./-zeitraum-pruefung.ts";
-import { Field } from "../../../components/Field.tsx";
+import type { Aufklappen } from "../../../components/firma/EinklappAbschnitt.tsx";
 import type { PageData } from "./-zeitraum-quellen.tsx";
 import { type FieldKey, KennzahlenTabelle } from "./-zeitraum-kennzahlen.tsx";
 import { AbgabeSpalte, anmeldbar, useVoranmeldungAktionen, ZeitraumAblauf } from "./-zeitraum-abgabe.tsx";
 import { ZeitraumHinweise } from "./-zeitraum-hinweise.tsx";
-import { useFokusUeberWechsel } from "../../../lib/use-fokus-ueber-wechsel.ts";
+import { Field } from "../../../components/Field.tsx";
+import { ZeitraumAuswahl, Zeitraumwahl } from "../../../components/Zeitraumwahl.tsx";
+import { zeitraumSchritt } from "../../../lib/jahre.ts";
 import { useFokusNachSperre } from "../../../lib/use-fokus-nach-sperre.ts";
 
 export const Route = createFileRoute("/_app/umsatzsteuer/$zeitraum")({
@@ -84,11 +86,35 @@ function describe(figures: Record<FieldKey, number>): string {
   return `${parts.slice(0, -1).join(", ")} und ${parts.at(-1)}`;
 }
 
+/**
+ * Zeitraum im Seitenkopf; die Pfeile blättern um einen Monat bzw. ein Quartal, auch über die Liste hinaus. Die Seite
+ * entsteht beim Wechsel neu, Auswahl und Pfeil behalten dabei den Fokus
+ */
+function ZeitraumImKopf({ period, periods }: { period: VatPeriod; periods: VatPeriod[] }) {
+  const navigate = useNavigate();
+  const zeitraum = { jahr: period.year, code: period.month };
+  const zurueck = zeitraumSchritt(zeitraum, -1);
+  const vor = zeitraumSchritt(zeitraum, 1);
+  const ziel = (z: { jahr: number; code: number }) => periodKey({ year: z.jahr, month: z.code });
+  return (
+    <Zeitraumwahl
+      label="Zeitraum wählen"
+      fokus="umsatzsteuer-zeitraum"
+      zurueck={zurueck ? { label: zurueck.label, link: { to: "/umsatzsteuer/$zeitraum", params: { zeitraum: ziel(zurueck.ziel) } } } : null}
+      vor={vor ? { label: vor.label, link: { to: "/umsatzsteuer/$zeitraum", params: { zeitraum: ziel(vor.ziel) } } } : null}
+    >
+      <ZeitraumAuswahl
+        label="Zeitraum"
+        wert={periodKey(period)}
+        optionen={periods.map((option) => ({ value: periodKey(option), label: periodLabel(option) }))}
+        onWahl={(key) => void navigate({ to: "/umsatzsteuer/$zeitraum", params: { zeitraum: key } })}
+      />
+    </Zeitraumwahl>
+  );
+}
+
 function VatPeriodPage() {
   const data = Route.useLoaderData();
-  const navigate = useNavigate();
-  // Die Auswahl behält beim Wechsel den Fokus, obwohl die Seite neu entsteht
-  const auswahl = useFokusUeberWechsel<HTMLSelectElement>("umsatzsteuer-zeitraum");
   const key = periodKey(data.period);
   // Meldungen überleben das Neuaufsetzen des Formulars nach dem Speichern; die Seite entsteht je Zeitraum neu
   const [notice, setNotice] = useState<Notice>(null);
@@ -99,6 +125,8 @@ function VatPeriodPage() {
   // „Schon anders abgegeben?“: Ohne ERiC oder ohne eigene Hersteller-ID (`herstellerIdConfigured` false) ist Mein ELSTER der Hauptweg und der Vermerk der nächste Schritt, dann steht er offen.
   // Wie die Fristen hier, weil der Editor beim Speichern neu entsteht und die Wahl sonst verwürfe
   const [vermerk, setVermerk] = useState<boolean | null>(null);
+  // Ohne ERiC „Über ERiC senden“ (#2114): aus demselben Grund hier, sonst klappte er nach jedem „Nur prüfen“ wieder zu
+  const [ericSenden, setEricSenden] = useState(false);
   // Zeiträume nach dem eingestellten Voranmeldungszeitraum, dazu der angezeigte, falls er nicht dazugehört
   const options = [...data.periods];
   if (!options.some((option) => periodKey(option) === key)) options.push(data.period);
@@ -118,25 +146,9 @@ function VatPeriodPage() {
             />
           </div>
         </div>
-        <Field label="Zeitraum">
-          {(control) => (
-            <select
-              {...control}
-              ref={auswahl.ref}
-              value={key}
-              onChange={(event) => {
-                auswahl.merken();
-                void navigate({ to: "/umsatzsteuer/$zeitraum", params: { zeitraum: event.target.value } });
-              }}
-            >
-              {options.map((option) => (
-                <option key={periodKey(option)} value={periodKey(option)}>
-                  {periodLabel(option)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <div className="actions">
+          <ZeitraumImKopf period={data.period} periods={options} />
+        </div>
       </div>
 
       <ZeitraumHinweise data={data} />
@@ -148,7 +160,10 @@ function VatPeriodPage() {
         data={data}
         notice={notice}
         setNotice={setNotice}
-        vermerk={{ offen: vermerk ?? !data.herstellerIdConfigured, onOffen: setVermerk }}
+        abschnitte={{
+          vermerk: { offen: vermerk ?? !data.herstellerIdConfigured, onOffen: setVermerk },
+          ericSenden: { offen: ericSenden, onOffen: setEricSenden },
+        }}
       />
       {/* Außerhalb des Editors: der baut sich nach jedem Speichern der Anmeldung neu auf und verwürfe sonst die Auswahl hier */}
       <FristenAbschnitt frequency={data.frequency} dauerfrist={data.dauerfrist} setup={data} offen={fristenOffen} onOffen={setFristen} />
@@ -160,12 +175,13 @@ function VatReturnEditor({
   data,
   notice,
   setNotice,
-  vermerk,
+  abschnitte,
 }: {
   data: PageData;
   notice: Notice;
   setNotice: (notice: Notice) => void;
-  vermerk: { offen: boolean; onOffen: (offen: boolean) => void };
+  /** „Schon anders abgegeben?“ und ohne ERiC „Über ERiC senden“ (#2114) */
+  abschnitte: { vermerk: Aufklappen; ericSenden: Aufklappen };
 }) {
   const current = data.current;
   const locked = current?.status === "sent";
@@ -319,7 +335,7 @@ function VatReturnEditor({
           stale={stale}
           onSubmit={onSubmit}
           setNotice={setNotice}
-          vermerk={vermerk}
+          {...abschnitte}
         />
       </div>
     </>

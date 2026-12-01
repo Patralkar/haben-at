@@ -1,6 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { Icon } from "../Icon.tsx";
+import { Optionsfelder } from "../Optionsfelder.tsx";
 import { ArchiveUpload } from "./ArchiveUpload.tsx";
+import { auftragsarchivText } from "./auftragsarchiv-text.ts";
 import { YearCheck } from "./MigrationJahre.tsx";
 import { MigrationCards } from "./MigrationKarten.tsx";
 import { OpenItems } from "./OpenItems.tsx";
@@ -34,7 +37,7 @@ export function Migration({ data }: { data: MigrationData }) {
       )}
       {data.orderArchive.count > 0 && (
         <p className="banner banner-info" role="status">
-          {data.orderArchive.count} Auftragsdokumente archiviert; {data.orderArchive.withoutPdf} ohne PDF.{" "}
+          {auftragsarchivText(data.orderArchive.count, data.orderArchive.withoutPdf)}{" "}
           <Link to="/archiv" search={{ ansicht: "auftraege" }}>
             Auftragsdokumente ansehen
           </Link>
@@ -44,13 +47,12 @@ export function Migration({ data }: { data: MigrationData }) {
         Haben übernimmt alle Jahre aus {config.product}, damit du nach der Kündigung jede Frage des Finanzamts aus Haben beantworten kannst. Kündige erst, wenn
         der Abgleich unten für jedes Jahr aufgeht. Alles, was hier landet, ist danach unveränderlich.
       </div>
-      <div className="chip-row" role="group" aria-label="Bisherige Buchhaltung">
-        {(Object.keys(ALL_SOURCES) as Source[]).map((s) => (
-          <button key={s} type="button" className={`chip${source === s ? " active" : ""}`} aria-pressed={source === s} onClick={() => setSource(s)}>
-            Umzug aus {ALL_SOURCES[s].product}
-          </button>
-        ))}
-      </div>
+      <Optionsfelder
+        label="Bisherige Buchhaltung"
+        options={(Object.keys(ALL_SOURCES) as Source[]).map((s) => ({ value: s, label: ALL_SOURCES[s].product }))}
+        value={source}
+        onChange={setSource}
+      />
       <MigrationCards source={source} data={data} />
       <OpenItems
         items={data.openItems}
@@ -67,7 +69,8 @@ export function Migration({ data }: { data: MigrationData }) {
             data.externalImports.length,
         )}
       />
-      {assets && <SevdeskAssets bookingDate={data.cutoff.bookingDate} />}
+      {/* Ein anderer Stichtag der offenen Posten ändert die Vorschläge: neu abrufen */}
+      {assets && <SevdeskAssets key={data.cutoff.date} cutoff={data.cutoff} />}
       <section className="card stack" aria-labelledby="upload-heading">
         <div className="step-head">
           <span className="step-num">{assets ? 5 : 4}</span>
@@ -97,6 +100,16 @@ export function Migration({ data }: { data: MigrationData }) {
               {ready
                 ? `Alle Prüfungen sind erfüllt. Vergleiche noch die Summen und die Umsatzsteuer je Monat mit ${config.product}, dann kannst du kündigen.`
                 : "Noch nicht alles beisammen. Offene Punkte stehen bei den Jahren unten."}
+            </div>
+          )}
+          {data.versteuerungHinweis && (
+            // Verfälscht den Monatsvergleich der Umsatzsteuer, sperrt aber nichts: eigener Hinweis mit Ton Warnung (DESIGN.md)
+            <div className="banner banner-aktion" role="status">
+              <Icon name="alert" />
+              <span>{data.versteuerungHinweis}</span>
+              <Link to="/einrichtung" className="btn btn-sm">
+                Zur Einrichtung
+              </Link>
             </div>
           )}
         </div>

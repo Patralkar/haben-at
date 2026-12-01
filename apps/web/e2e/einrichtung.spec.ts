@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
+import postgres from "postgres";
 import { USER } from "./daten.ts";
+import { databaseUrlFuer } from "./durchlaeufe.ts";
 import { durchlaufSeite, gehe, SETUP_CODE } from "./einrichtung.ts";
 
 /**
@@ -26,6 +28,34 @@ test.afterAll(() => {
   expect(pageErrors).toEqual([]);
 });
 
+test("Ersteinrichtung leer abgeschickt: Fehler an jedem Feld statt der Blase des Browsers, Fokus auf dem ersten (#2105)", async () => {
+  await gehe(page, "/");
+  // Die Grenze steht vorher als Hinweis am Passwort, nicht im Feldnamen
+  await expect(page.getByLabel("Passwort", { exact: true })).toHaveAccessibleDescription("Mindestens 12 Zeichen");
+  await page.getByRole("button", { name: "Konto anlegen" }).click();
+  await expect(page.getByLabel("Einrichtungscode")).toBeFocused();
+  for (const [feld, fehler] of [
+    ["Einrichtungscode", /Gib den Einrichtungscode ein\.$/],
+    ["Name", /^Gib deinen Namen ein\.$/],
+    ["E-Mail", /^Gib deine E-Mail-Adresse ein\.$/],
+    ["Passwort", /^Mindestens 12 Zeichen Gib ein Passwort ein\.$/],
+  ] as const) {
+    await expect(page.getByLabel(feld, { exact: true }), feld).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByLabel(feld, { exact: true }), feld).toHaveAccessibleDescription(fehler);
+  }
+  // Ein zu kurzes Passwort und eine Adresse ohne @ meldet die Seite selbst; was stimmt, verliert den Fehler
+  await page.getByLabel("Einrichtungscode").fill("irgendein-code");
+  await page.getByLabel("Name").fill(USER.name);
+  await page.getByLabel("E-Mail").fill("max.mustermann");
+  await page.getByLabel("Passwort").fill("zu-kurz");
+  await expect(page.getByLabel("Name")).not.toHaveAttribute("aria-invalid");
+  await page.getByRole("button", { name: "Konto anlegen" }).click();
+  await expect(page.getByLabel("E-Mail")).toBeFocused();
+  await expect(page.getByLabel("E-Mail")).toHaveAccessibleDescription(/gültige E-Mail-Adresse/);
+  await expect(page.getByLabel("Passwort")).toHaveAccessibleDescription(/Das Passwort braucht mindestens 12 Zeichen\.$/);
+  await expect(page).toHaveURL(/\/setup$/);
+});
+
 test("Ersteinrichtung fragt Rechtsform und Bereiche, „weiß ich nicht“ erinnert auf der Übersicht", async () => {
   await gehe(page, "/");
   // Der Hinweis am Code sagt, wer ihn hat, und führt zur Anleitung
@@ -38,7 +68,7 @@ test("Ersteinrichtung fragt Rechtsform und Bereiche, „weiß ich nicht“ erinn
   await page.getByLabel(/Passwort/).fill(USER.password);
   await page.getByRole("button", { name: "Konto anlegen" }).click();
   await expect(page.getByText(/Mit einem Passkey meldest du dich künftig mit Fingerabdruck, Gesicht oder PIN deines Geräts an/)).toBeVisible();
-  await page.getByRole("button", { name: "Später" }).click();
+  await page.getByRole("link", { name: "Später" }).click();
   await page.waitForURL("**/einrichtung");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Haben einrichten");
   await expect(page.getByText(/bei „Weiß ich nicht“ bleibt die bisherige Angabe, die Übersicht fragt später nach\.$/)).toBeVisible();
@@ -74,7 +104,7 @@ test("Ersteinrichtung fragt Rechtsform und Bereiche, „weiß ich nicht“ erinn
   // Die Antworten stehen in den Firmendaten
   await gehe(page, "/einstellungen?bereich=firma");
   const firma = page.getByRole("form", { name: "Firmendaten" });
-  await expect(firma.getByLabel("Einkunftsart (für die Anlage EÜR)")).toHaveValue("gewerbe");
+  await expect(firma.getByLabel("Einkunftsart", { exact: true })).toHaveValue("gewerbe");
   await expect(firma.getByLabel("Kontenrahmen")).toHaveValue("SKR04");
   await expect(firma.getByLabel("Kleinunternehmer nach § 19 UStG")).not.toBeChecked();
 });
@@ -102,6 +132,16 @@ test("Einstellungen › Bereiche schaltet sofort wieder ein", async () => {
   await karte.getByRole("checkbox", { name: /Personal/ }).check();
   await expect(menue().getByRole("link", { name: "Lohn", exact: true })).toBeVisible();
   await expect(karte.getByRole("checkbox", { name: /Personal/ })).toBeChecked();
+});
+
+test("Einstellungen › Bereiche schaltet die Archivsuche der Schnellsuche (#2116)", async () => {
+  await gehe(page, "/einstellungen?bereich=bereiche");
+  const archiv = page.getByRole("checkbox", { name: "Archiv durchsuchen" });
+  await expect(archiv).toBeChecked();
+  await archiv.uncheck();
+  await expect(page.getByText("Archivsuche ausgeschaltet.")).toBeVisible();
+  await archiv.check();
+  await expect(page.getByText("Archivsuche eingeschaltet.")).toBeVisible();
 });
 
 test("Die fünf neuen Bereiche sind sichtbar und lassen sich ein- und ausblenden", async () => {
@@ -216,7 +256,7 @@ test("Leere Belegliste: Satz mit Beispiel, Weg zum Postfach, kein Filter und kei
   await expect(liste).toContainText("Stromrechnung");
   // Ob Haben ausliest, sagt die Ablagefläche darüber (ohne KI nur E-Rechnungen); die leere Liste verspricht es nicht
   await expect(liste).not.toContainText("liest die Angaben aus");
-  await expect(page.getByRole("navigation", { name: "Filter" })).toHaveCount(0);
+  await expect(page.getByRole("search", { name: "Belege filtern" })).toHaveCount(0);
   // Der Weg zum Postfach steht im Leerzustand, nicht noch einmal darüber
   await expect(page.getByText("Rechnungen per E-Mail?")).toHaveCount(0);
   // Der Hinweis steht unter dem Knopf, nicht daneben, wo er am Handy mitten im Satz umbräche
@@ -229,6 +269,26 @@ test("Leere Belegliste: Satz mit Beispiel, Weg zum Postfach, kein Filter und kei
   }
   await knopf.click();
   await expect(page).toHaveURL(/\/einstellungen\?bereich=email/);
+});
+
+test("Belegliste: hat der gewählte Chip keine Belege, setzt „Filter zurücksetzen“ ihn zurück, die Sortierung bleibt (#1974)", async () => {
+  // Ein ungebuchter Beleg, also keiner unter „Gebucht“; danach ist die Liste wieder leer wie für die Tests danach
+  const sql = postgres(databaseUrlFuer("einrichtung"), { max: 1, onnotice: () => {} });
+  await sql`insert into documents (sha256, filename, mime_type, size, supplier_name) values ('chip-leer', 'chip-leer.pdf', 'application/pdf', 1, 'Chipwerk Leer')`;
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await gehe(page, "/belege?status=gebucht&sort=lieferant&dir=auf");
+    const liste = page.getByRole("region", { name: "Belegliste" });
+    await expect(liste).toContainText("Noch kein Beleg gebucht.");
+    await expect(page.getByRole("search", { name: "Belege filtern" }).getByRole("status")).toHaveText("0 von 1 Beleg");
+    await liste.getByRole("link", { name: "Filter zurücksetzen" }).click();
+    await expect(page).not.toHaveURL(/status=/);
+    await expect(page).toHaveURL(/sort=lieferant&dir=auf/);
+    await expect(liste.locator("a.table-row.document-cols")).toHaveText([/Chipwerk Leer/]);
+  } finally {
+    await sql`delete from documents where sha256 = 'chip-leer'`;
+    await sql.end();
+  }
 });
 
 // DESIGN.md, Seitenkopf: Leert ein Filter die Liste, steht kein Knopf zum Anlegen im Leerzustand. Mit „Archivierte zeigen“
