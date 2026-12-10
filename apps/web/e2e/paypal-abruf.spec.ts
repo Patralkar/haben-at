@@ -1,8 +1,10 @@
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
-import postgres from "postgres";
+import type postgres from "postgres";
+import { testClient } from "../src/server/test-db-client.ts";
 import { databaseUrlFuer, PAYPAL_PORT } from "./durchlaeufe.ts";
-import { durchlaufSeite, einrichten, gehe, kontoVerbinden } from "./einrichtung.ts";
+import { durchlaufSeite, einrichten, kontoVerbinden } from "./einrichtung.ts";
+import { gehe } from "./warten.ts";
 
 /**
  * PayPal über die Transaction Search (#1512) in eigener, leerer Datenbank (Projekt „paypal-abruf“, e2e/durchlaeufe.ts):
@@ -100,7 +102,7 @@ const verbindung = () => page.getByRole("region", { name: "Zahlungsdienstleister
 const abrufBereich = () => page.getByRole("region", { name: "Automatischer Abruf" });
 
 async function mitDatenbank<T>(arbeit: (sql: postgres.Sql) => Promise<T>): Promise<T> {
-  const sql = postgres(databaseUrlFuer("paypal-abruf"), { max: 1, onnotice: () => {} });
+  const sql = testClient(databaseUrlFuer("paypal-abruf"), { max: 1, onnotice: () => {} });
   try {
     return await arbeit(sql);
   } finally {
@@ -116,11 +118,12 @@ test("Falsche Zugangsdaten: PayPal lehnt beim Prüfen ab, nichts wird gespeicher
   await gehe(page, "/bank");
   await kontoVerbinden(page, "Zahlungsdienstleister hinzufügen");
   const dialog = page.getByRole("dialog", { name: "Zahlungsdienstleister hinzufügen" });
-  await dialog.getByRole("radio", { name: "PayPal" }).check();
-  await expect(dialog.getByRole("radio", { name: "PayPal" })).toHaveAccessibleDescription(
+  const wahl = dialog.getByRole("combobox", { name: "Anbieter" });
+  await wahl.fill("PayPal");
+  await expect(dialog.getByRole("option", { name: "PayPal" })).toHaveAccessibleDescription(
     "Abruf mit Client-ID und Secret oder Aktivitäten (CSV) als Datei · noch nicht verbunden",
   );
-  await dialog.getByRole("button", { name: "Weiter" }).click();
+  await wahl.press("Enter");
   // Der erste Schritt fragt nach dem Weg; vorgewählt ist der Abruf über die API (#2008)
   await page.getByRole("form", { name: "Weg" }).getByRole("button", { name: "Weiter" }).click();
   await page.waitForURL(/\/bank\/verbinden\/paypal$/);
