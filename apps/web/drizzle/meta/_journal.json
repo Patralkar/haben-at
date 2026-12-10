@@ -3074,6 +3074,153 @@
       "when": 1796641330972,
       "tag": "0438_gbr_kapitalkonten_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 439,
+      "version": "7",
+      "when": 1796651367733,
+      "tag": "0439_ek",
+      "breakpoints": true
+    },
+    {
+      "idx": 440,
+      "version": "7",
+      "when": 1796651372594,
+      "tag": "0440_ek_rechtsform_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 441,
+      "version": "7",
+      "when": 1796670432200,
+      "tag": "0441_bank_von_hand",
+      "breakpoints": true
+    },
+    {
+      "idx": 442,
+      "version": "7",
+      "when": 1796670434603,
+      "tag": "0442_bank_von_hand_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 443,
+      "version": "7",
+      "when": 1796711346211,
+      "tag": "0443_lieferscheine_api",
+      "breakpoints": true
+    },
+    {
+      "idx": 444,
+      "version": "7",
+      "when": 1796711348346,
+      "tag": "0444_lieferscheine_lieferanschrift",
+      "breakpoints": true
+    },
+    {
+      "idx": 445,
+      "version": "7",
+      "when": 1796734263918,
+      "tag": "0445_amazon_kein_kurs",
+      "breakpoints": true
+    },
+    {
+      "idx": 446,
+      "version": "7",
+      "when": 1796736016715,
+      "tag": "0446_belegnummer_fuehrende_nullen",
+      "breakpoints": true
+    },
+    {
+      "idx": 447,
+      "version": "7",
+      "when": 1796738985454,
+      "tag": "0447_volksbank_dubletten",
+      "breakpoints": true
+    },
+    {
+      "idx": 448,
+      "version": "7",
+      "when": 1796743991451,
+      "tag": "0448_zm_vermerk",
+      "breakpoints": true
+    },
+    {
+      "idx": 449,
+      "version": "7",
+      "when": 1796744005314,
+      "tag": "0449_zm_vermerk_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 450,
+      "version": "7",
+      "when": 1796752272335,
+      "tag": "0450_kontakt_kommunikation",
+      "breakpoints": true
+    },
+    {
+      "idx": 451,
+      "version": "7",
+      "when": 1796764150186,
+      "tag": "0451_einkommensteuer_ausbauen",
+      "breakpoints": true
+    },
+    {
+      "idx": 452,
+      "version": "7",
+      "when": 1796764166347,
+      "tag": "0452_einkommensteuer_angaben_bereinigen",
+      "breakpoints": true
+    },
+    {
+      "idx": 453,
+      "version": "7",
+      "when": 1796795904257,
+      "tag": "0453_cent_bigint",
+      "breakpoints": true
+    },
+    {
+      "idx": 454,
+      "version": "7",
+      "when": 1796824917721,
+      "tag": "0454_belege_wartend",
+      "breakpoints": true
+    },
+    {
+      "idx": 455,
+      "version": "7",
+      "when": 1796832544636,
+      "tag": "0455_audit_nur_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 456,
+      "version": "7",
+      "when": 1796850933128,
+      "tag": "0456_regelbesteuerung_ab",
+      "breakpoints": true
+    },
+    {
+      "idx": 457,
+      "version": "7",
+      "when": 1796850939015,
+      "tag": "0457_regelbesteuerung_ab_sperre",
+      "breakpoints": true
+    },
+    {
+      "idx": 458,
+      "version": "7",
+      "when": 1796881260188,
+      "tag": "0458_dauerbelege_ohne_prozent",
+      "breakpoints": true
+    },
+    {
+      "idx": 459,
+      "version": "7",
+      "when": 1796884445907,
+      "tag": "0459_positionen_allocation",
+      "breakpoints": true
     }
   ]
 }

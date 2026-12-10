@@ -35,4 +35,8 @@ export const SETTINGS_EXPORT_FORMAT = "haben-einstellungen";
 // mail/settings.ts, das Feld ist optional).
 // 18: Nummernformat der Lieferscheine (#2479). Eine ältere Datei hat keines; die Firma behält ihres, in einer neuen Instanz
 // also die Vorgabe (formateSchema in rechnungen/uebernahme.ts).
-export const SETTINGS_EXPORT_VERSION = 18;
+// 19: Kontaktwege am Kontakt (#912): E-Mail-Adressen, Telefonnummern und Webseiten mit Zweck. Eine ältere Datei hat sie
+// nicht; ihre Kontakte bekommen die Adressen und Nummern aus email und telefon (kommunikationAusText in stammdaten/contacts.ts).
+// 20: Tag, ab dem nach dem Kleinunternehmer die Regelbesteuerung gilt (#2772). Eine ältere Datei hat keinen; die Firma
+// bekommt ohne Wechsel keinen (companySchema in stammdaten/company.ts, regelbesteuerungAbNach in packages/core).
+export const SETTINGS_EXPORT_VERSION = 20;

@@ -24,44 +24,28 @@ Freiberuflern und kleinen GmbHs beim Buchen am meisten fehlt. Wünsche kommen al
 Kommentar, ob und wo es ins Board kommt, oder eine Rückfrage; was umgesetzt ist, steht im jeweiligen
 Kapitel der Doku und in den [Releases](https://github.com/Speicherstadt/haben/releases).
 
-## Vorschlag zur Abstimmung: Ist-Kosten je Kostenstelle
+## In Abstimmung
 
-Externe Projektwerkzeuge sollen gebuchte Kosten aus Haben lesen und mit ihrer Planung vergleichen können.
-Die Schnittstelle ist in [#1957](https://github.com/Speicherstadt/haben/issues/1957) vorgeschlagen und noch
-nicht verfügbar. Die Betragsgrundlage liefert die Kostenstellenauswertung
-([Auswertungen](auswertungen.md), [#313](https://github.com/Speicherstadt/haben/issues/313)).
-
-- Ein eigenes Leserecht für API-Tokens erlaubt die Abfrage nach Buchungszeitraum und KOST1. Die Abfrage
-  unterscheidet alle Kosten, eine konkrete Kostenstellenkennung und „Ohne Kostenstelle“. Archivierte
-  Kostenstellen bleiben anhand ihrer gebuchten Kennung abrufbar.
-- Jeder Eintrag steht für eine Aufwandszeile der Auswertung. Er enthält die stabile Buchungszeilen-ID,
-  die Buchungs-ID, den Buchungstag, die gebuchte KOST1-Kennung oder `null` und den Betrag in EUR-Cent
-  als Soll minus Haben. Die Beleg-ID ist vorhanden, soweit die Buchung einem Beleg zugeordnet werden kann.
-  Sie erteilt kein zusätzliches Leserecht auf den Beleg oder sein Original. Die Seitenfolge verwendet
-  Buchungstag und Buchungszeilen-ID. Ein neuer Abruf des Zeitraums erfasst auch später nachgebuchte Zeilen.
-- Gegenbuchungen behalten die KOST1-Kennung der ursprünglichen Buchung und erscheinen mit ihrem Buchungstag,
-  Betrag und einem Verweis auf die ursprüngliche Buchungs-ID. Wird ein stornierter Beleg neu erfasst,
-  liefert die neue Kostenzeile den Verweis auf den ersetzten Beleg direkt mit (ohne zusätzliches Leserecht
-  `belege:lesen`). Entwürfe und Zahlungen ohne zusätzlichen Aufwand liefern keine Kostenzeile.
-
-Zur Abnahme wird ein Beleg über 119,00 € mit separat gebuchter Vorsteuer auf 60,00 € und 40,00 € Aufwand
-aufgeteilt. Eine Zahlung über 59,50 € erzeugt keinen weiteren Aufwand. Der Belegstorno liefert
-−60,00 € und −40,00 € an seinem Buchungstag. Bei erneuter Buchung auf eine andere Kostenstelle erscheinen
-die Kosten dort, mit dem Bezug zum ersetzten Beleg. API und Kostenstellenauswertung müssen je Kostenstelle
-und Zeitraum dieselbe Summe liefern, auch für Buchungen ohne Zuordnung. Leserecht, Filter und Seitenfolge
-werden im OpenAPI-Vertrag dokumentiert und geprüft.
+- **Ist-Kosten je Kostenstelle über die REST-API**, damit Projektwerkzeuge gebuchte Kosten mit ihrer Planung
+  vergleichen können: Vorschlag und Abnahmefall in [#1957](https://github.com/Speicherstadt/haben/issues/1957),
+  noch nicht verfügbar. Heute zeigt die [Kostenstellenauswertung](buchhaltung.md#kostenstellen) die Beträge.
+- **Lohn für Angestellte:** voll abrechnen oder beim Gesellschafter-Geschäftsführer und Minijobs bleiben
+  ([#1205](https://github.com/Speicherstadt/haben/issues/1205)); die übrigen offenen Punkte stehen im
+  [Plan zum Lohn](lohn-plan.md#offen).
 
 ## Bewusst nicht
 
 | Thema | Grund |
 | --- | --- |
 | Lagerbestand | Kein Kern einer Buchhaltung; gehört in eine Warenwirtschaft |
+| Private Einkommensteuererklärung | Arbeitslohn, Vorsorge, Kinder und Belege der vorausgefüllten Steuererklärung gehören zum Haushalt, nicht in die Buchhaltung des Betriebs; den Gewinn liefert Haben [für die Einkommensteuer](jahreserklaerung.md#für-die-einkommensteuer) ([#2739](https://github.com/Speicherstadt/haben/issues/2739)) |
 | Eigener Suchdienst (Elasticsearch, Meilisearch, Typesense o. Ä.) | Die Schnellsuche bleibt in PostgreSQL: keine Kopie der Finanzdaten außerhalb der Datenbank, Rechte und Backup an einer Stelle. Mit den Mengen aus #617 bleibt sie unter 100 ms (p95). Neu bewertet wird erst, wenn sie das trotz Index und Abfrage nicht mehr schafft oder unscharfe Suche gewünscht wird ([Entscheidung](adr/suche-postgres.md), [#1051](https://github.com/Speicherstadt/haben/issues/1051)) |
 | Stoppuhr, Projektverwaltung und Teamplanung | Gehören in eigene Werkzeuge; abrechenbare Leistungen erfasst Haben selbst oder übernimmt sie über die API („Abrechenbare Leistungen“, [#417](https://github.com/Speicherstadt/haben/issues/417)) |
 | Eigene Shop-Anbindungen, Bestellungen und Versand | Abrechnungen der Zahlungsdienste, API und n8n decken das ab. Bestellungen mit Status, Druck-Buttons, Sendungsnummern und Webhook-Aktionen würden Haben zum Versandtool machen; eigene Seiten bekommen bewusst keine Anmeldung von Haben, weil eine fremde Seite mit der Sitzung festschreiben oder an ELSTER senden könnte ([#199](https://github.com/Speicherstadt/haben/issues/199)) |
 | Lastschrifteinzug über einen Zahlungsdienst | Gehört zum Zahlungsdienst |
 | Native Apps | Haben ist eine installierbare Web-App mit Kamera und Teilen-Menü; zwei App-Stores zu pflegen lohnt nicht |
 | CRM mit Aufgaben und Push-Erinnerungen, Mitarbeiterportal | Kein Kern einer Buchhaltung für kleine Betriebe |
+| Kundenportal | Bräuchte je Instanz eine öffentliche Oberfläche neben den Finanzdaten, mit Impressum und Datenschutz für jeden Betreiber, und bei der Annahme von Angeboten die Pflichten aus § 312j BGB. Rechnungen gehen per E-Mail mit PDF, E-Rechnung und GiroCode; ein fremdes Portal holt die PDFs über die [REST-API](api.md) ([#577](https://github.com/Speicherstadt/haben/issues/577)) |
 | Mehrere Firmen in einer Installation | Eine Instanz je Firma, Begründung unter [Mehrere Instanzen](installation.md#mehrere-instanzen) ([#66](https://github.com/Speicherstadt/haben/issues/66)) |
 | Vereine und gemeinnützige Körperschaften | Brauchen Sphären (ideeller Bereich, Vermögensverwaltung, Zweckbetrieb, wirtschaftlicher Geschäftsbetrieb), Zuwendungsbestätigungen, Anlage Gem und einen Vereinskontenrahmen wie SKR42 oder SKR49. Das planen wir nicht selbst; ausgeschlossen ist es nicht, wenn jemand mit Erfahrung in Vereinsbuchhaltung es umsetzen und dauerhaft betreuen will, nach einem gemeinsamen Entwurf, wie die Sphären ins Datenmodell passen ([#412](https://github.com/Speicherstadt/haben/issues/412), [#497](https://github.com/Speicherstadt/haben/issues/497)) |
 | Mehrere Geschäftsidentitäten mit eigenen Steuerdaten | Ein Unternehmer hat ein Unternehmen (§ 2 Abs. 1 Satz 2 UStG), auf der Rechnung steht sein vollständiger Name; Marken mit Logo, Kontakt und Bankkonto kommen als Profile ([#245](https://github.com/Speicherstadt/haben/issues/245)) |
@@ -72,7 +56,7 @@ werden im OpenAPI-Vertrag dokumentiert und geprüft.
 | Storno, Korrektur und ELSTER über die API | Über die API schreibt nur ein eigenes Recht bereits bezahlte Entwürfe einer Quelle fest ([#1918](https://github.com/Speicherstadt/haben/issues/1918)); was eine Rechnung zurücknimmt oder ans Finanzamt geht, bleibt ein Klick in Haben ([#96](https://github.com/Speicherstadt/haben/issues/96), [#104](https://github.com/Speicherstadt/haben/issues/104)) |
 | Frei vergebene Rechnungsnummer je Entwurf | Nummern vergibt Haben beim Festschreiben aus dem Nummernkreis; eine Nummer von Hand müsste Eindeutigkeit und Zähler selbst absichern ([#328](https://github.com/Speicherstadt/haben/issues/328)) |
 | Bankumsatz frei auf jedes Konto mit Steuerschlüssel buchen | Voranmeldung, EÜR und E-Bilanz hängen an den Kategorien; im Bankabgleich wird [direkt auf eine Kategorie gebucht](bank.md#auf-eine-kategorie-buchen), auch auf ein [eigenes Aufwandskonto](buchhaltung.md#eigene-konten) mit geerbter Zuordnung. Was ohne Bankumsatz gebucht werden muss, etwa eine Sachentnahme, geht als [freie Buchung mit Steuerschlüssel](buchhaltung.md#manuelle-und-freie-buchungen) ([#324](https://github.com/Speicherstadt/haben/issues/324), [#502](https://github.com/Speicherstadt/haben/issues/502)) |
-| Personenkonten im Journal | Offene Posten führt Haben je Rechnung und Beleg; Personenkonten braucht die Steuerberatung im DATEV-Export, dort setzt Haben sie ein ([Personenkonten](auswertungen.md#personenkonten)) ([#327](https://github.com/Speicherstadt/haben/issues/327)) |
+| Personenkonten im Journal | Offene Posten führt Haben je Rechnung und Beleg; Personenkonten braucht die Steuerberatung im DATEV-Export, dort setzt Haben sie ein ([Personenkonten](exporte.md#personenkonten)) ([#327](https://github.com/Speicherstadt/haben/issues/327)) |
 | Texterkennung (OCR) vor dem Modell | Für Scans und Fotos liest ein Vision-Modell besser als OCR mit Textmodell; eine OCR-Engine wäre eine weitere Abhängigkeit im Container ([#128](https://github.com/Speicherstadt/haben/issues/128), [#329](https://github.com/Speicherstadt/haben/issues/329)) |
 | Getrennte Verzeichnisse für Kunden und Lieferanten | Eine Firma ist oft beides und stünde sonst doppelt drin; ein Kontakt hat die Rollen Kunde und Lieferant ([#224](https://github.com/Speicherstadt/haben/issues/224)) |
 | Zweite Farbe auf Rechnungen | Text und Beträge in der Akzentfarbe lesen sich schlecht; die Grautöne leiten sich aus der Akzentfarbe ab ([#222](https://github.com/Speicherstadt/haben/issues/222)) |
@@ -109,9 +93,9 @@ Bei der Suche nach Feldkennungen und Abläufen geprüft:
 | Quelle | Lizenz | Was drin ist |
 | --- | --- | --- |
 | [viking](https://github.com/capocasa/viking) | MIT | UStVA, USt-Erklärung, EÜR, ESt mit Anlagen, Sonstige Nachricht, Bankverbindung, Postfach mit Otto; Vorbild für Haben |
-| [erica](https://github.com/digitalservicebund/erica) (DigitalService, Steuerlotse) | MIT | Belegabruf (VaSt): Freischaltung beantragen, freischalten, Belege auflisten und abrufen; vereinfachte Einkommensteuererklärung |
+| [erica](https://github.com/digitalservicebund/erica) (DigitalService, Steuerlotse) | MIT | Belegabruf (VaSt) und vereinfachte Einkommensteuererklärung |
 | [EasyCash&Tax](https://github.com/Thomas-Mielke-Software/EasyCash) | GPL-3.0 | Feldkennungen der Anlage EÜR und AVEÜR |
 | [finamt](https://github.com/spaceoctahedron/finamt) | AGPL-3.0 | Umsatzsteuererklärung |
 | [elster-form-helper-api](https://github.com/dennismenken/elster-form-helper-api) | MIT | Zeilen und Texte der Vordrucke für USt, GewSt und KSt 2020–2025, aber keine Feldkennungen |
-| [sturm](https://github.com/C-0711/sturm.0711.io) | ohne Lizenzangabe | Feldliste der Jahresdokumentation 2024 (Kontext, Kennung, Format) für alle Anlagen der Einkommensteuer; Haben übernimmt daraus nur die amtlichen Feldkennungen der Anlage N und der Arbeitnehmerzeilen der Anlage Vorsorgeaufwand |
-| [lohnsteuer-bmf](https://pypi.org/project/lohnsteuer-bmf/) | MIT | Einkommensteuertarif und Parameter 2024–2026 nach BMF-Programmablaufplan; Referenz für die Tests der Steuerprognose |
+| [sturm](https://github.com/C-0711/sturm.0711.io) | ohne Lizenzangabe | Feldliste der Jahresdokumentation 2024 (Kontext, Kennung, Format) für alle Anlagen der Einkommensteuer |
+| [lohnsteuer-bmf](https://pypi.org/project/lohnsteuer-bmf/) | MIT | Lohnsteuer und Parameter 2024–2026 nach BMF-Programmablaufplan; Querprobe für die Tests der Lohnsteuer |

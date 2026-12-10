@@ -5,6 +5,8 @@ import { CatalogCombobox } from "./ArticleCombobox.tsx";
 import { ArbeitskostenField } from "./ArbeitskostenField.tsx";
 import { AlternativeHinzufuegen, Angebotssumme, PositionHinzufuegen, positionNumbers } from "./AngebotsPositionen.tsx";
 import { Field } from "./Field.tsx";
+import { EinklappAbschnitt } from "./firma/EinklappAbschnitt.tsx";
+import { ABSCHNITT_ID, gesamtrabattKurz } from "./invoice-editor-abschnitte.ts";
 import { EditorLineRow, einzelpreisKopf } from "./InvoiceEditorLineRow.tsx";
 import { aloneInBundle, GroupedNumberingField } from "./LineLayout.tsx";
 import { PositionsZeilen } from "./PositionsZeilen.tsx";
@@ -46,6 +48,7 @@ function usePositionenBreite() {
 
 export function InvoiceEditorLines({ editor }: { editor: InvoiceEditorModel }) {
   const {
+    abschnitt,
     amountLabel,
     arbeitskostenAusweisen,
     articles,
@@ -75,7 +78,7 @@ export function InvoiceEditorLines({ editor }: { editor: InvoiceEditorModel }) {
   } = editor;
   const rahmen = usePositionenBreite();
   return (
-    <section className="card positionen-karte-beleg" aria-labelledby="lines-heading">
+    <section className="card card-editor positionen-karte-beleg" aria-labelledby="lines-heading">
       <h2 id="lines-heading">Positionen</h2>
       <TextBlockField
         label="Einleitung über den Positionen (optional)"
@@ -87,19 +90,22 @@ export function InvoiceEditorLines({ editor }: { editor: InvoiceEditorModel }) {
         contactId={contactId || null}
       />
       <div className="positionen-beleg-rahmen" ref={rahmen.ref} data-breite={rahmen.breite}>
-        <div className="line-row with-discount head" aria-hidden="true">
-          <div className="line-main">Position</div>
-          <div className="line-zahlen">
-            <div className="num">Menge</div>
-            <div>Einheit</div>
-            <div className="num">{einzelpreisKopf(grossPrices)}</div>
-            <div>USt</div>
-            <div className="num">Rabatt</div>
-            <div className="num">{amountLabel}</div>
-            <div />
+        {/* Eigener Behälter, damit der stehende Spaltenkopf mit der letzten Position endet (#2644) */}
+        <div className="positionen-liste">
+          <div className="line-row with-discount head" aria-hidden="true">
+            <div className="line-main">Position</div>
+            <div className="line-zahlen">
+              <div className="num">Menge</div>
+              <div>Einheit</div>
+              <div className="num">{einzelpreisKopf(grossPrices)}</div>
+              <div>USt</div>
+              <div className="num">Rabatt</div>
+              <div className="num">{amountLabel}</div>
+              <div />
+            </div>
           </div>
+          <SortierbarePositionen editor={editor} />
         </div>
-        <SortierbarePositionen editor={editor} />
         {kindIssue && (
           <p className="field-error" role="alert" style={{ margin: 0 }}>
             {kindIssue}.
@@ -110,19 +116,27 @@ export function InvoiceEditorLines({ editor }: { editor: InvoiceEditorModel }) {
           {articles.length > 0 && <CatalogCombobox articles={articles} onPick={insertArticle} />}
         </div>
         <GroupedNumberingField lines={lines} checked={groupedNumbering} onChange={setGroupedNumbering} />
-        <Field
-          label="Gesamtrabatt (optional)"
-          error={discountIssue}
-          hint={
-            discountIssue
-              ? undefined
-              : `Auf die Summe der Positionen nach ihren Rabatten, je Steuersatz anteilig; ein Betrag gilt ${grossPrices ? "brutto" : "netto"}. Skonto bleibt davon getrennt.`
-          }
-        >
-          {(control) => (
-            <input {...control} value={discountText} placeholder="z. B. 5 % oder 100,00" onChange={(e) => touch(setDiscountText)(e.target.value)} />
-          )}
-        </Field>
+        <EinklappAbschnitt id={ABSCHNITT_ID.rabatt} titel="Gesamtrabatt" kurz={gesamtrabattKurz(discountText)} {...abschnitt("rabatt")}>
+          <Field
+            label="Gesamtrabatt (optional)"
+            error={discountIssue}
+            hint={
+              discountIssue
+                ? undefined
+                : `Auf die Summe der Positionen nach ihren Rabatten, je Steuersatz anteilig; ein Betrag gilt ${grossPrices ? "brutto" : "netto"}. Skonto bleibt davon getrennt.`
+            }
+          >
+            {(control) => (
+              <input
+                {...control}
+                name="discount"
+                value={discountText}
+                placeholder="z. B. 5 % oder 100,00"
+                onChange={(e) => touch(setDiscountText)(e.target.value)}
+              />
+            )}
+          </Field>
+        </EinklappAbschnitt>
         {quote && <Angebotssumme betrag={grossPrices ? previewGross : previewNet} brutto={grossPrices} ohne={lines.some((l) => l.kind !== null)} />}
       </div>
       <TextBlockField

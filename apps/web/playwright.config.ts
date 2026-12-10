@@ -72,6 +72,7 @@ function webServer(durchlauf?: Durchlauf) {
       ERIC_DIR: `test-results/e2e-eric${suffix}`,
       HABEN_SCHEDULER: "off",
       HABEN_UPDATE_CHECK: "off",
+      E2E_BMF_STUB: durchlauf === "belege-steuern-bank" ? "1" : "",
       // muss zu SETUP_CODE in e2e/app.spec.ts passen
       HABEN_SETUP_CODE: "e2e-einrichtungscode",
       // Vorlage und Schriften für das Rechnungs-PDF; der gebaute Server findet sie sonst nicht
@@ -178,6 +179,7 @@ const gruppen: Record<(typeof MIT_DATEN)[number], { testMatch: string[] }> = {
       "bank-sortierung.spec.ts",
       "basiszinssatz.spec.ts",
       "knopfreihenfolge.spec.ts",
+      "fundstellen.spec.ts",
       "layouts.spec.ts",
       "nav-einfahrbar.spec.ts",
       "seiten.spec.ts",

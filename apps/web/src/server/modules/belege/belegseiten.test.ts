@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LeseAnfrage } from "../../lese-route.ts";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { scanPdf, textPdf } from "./test-text-pdf.ts";
 
-vi.mock("../../rollen.ts", () => ({ pruefeZugriff: async () => ({ role: "inhaber" }) }));
+vi.mock("../../rollen.ts", () => ({ pruefeZugriff: async () => ({ id: "inhaber", role: "inhaber" }) }));
 
 /* Seiten eines Belegs aus der Ablage für die Vorschau (#2155). Alle Daten sind erfunden. */
 
@@ -47,14 +47,14 @@ function pdfProzesse(): number[] {
 
 describe.skipIf(!testDatabaseUrl)("Seiten eines Belegs aus der Ablage (Postgres, #2155)", () => {
   let documents: typeof import("./documents.ts");
-  let belege: typeof import("./belegseiten.ts");
+  let belege: typeof import("./belegseiten.ts") & typeof import("./fundstellen.ts");
   let sql: postgres.Sql;
   const actor = "test-user";
 
   beforeAll(async () => {
     sql = await setupTestDb();
     documents = await import("./documents.ts");
-    belege = await import("./belegseiten.ts");
+    belege = { ...(await import("./belegseiten.ts")), ...(await import("./fundstellen.ts")) };
     await leeren(sql)`truncate journal_lines, journal_entries, document_splits, document_amounts, documents, company cascade`;
     await sql`insert into company (id, name) values (1, 'Testfirma')`;
   }, 30_000);
@@ -69,16 +69,82 @@ describe.skipIf(!testDatabaseUrl)("Seiten eines Belegs aus der Ablage (Postgres,
       bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 7, 7, 95]),
       filename: "quittung.jpg",
     });
-    expect(await belege.belegSeitenAngaben(pdf.id)).toMatchObject({ ok: true, seiten: 1 });
-    expect([...((await belege.belegSeitenbild(pdf.id, 1, 600))?.bytes ?? []).slice(0, 4)]).toEqual(PNG);
-    expect((await belege.belegSeitentext(pdf.id, 1))?.lines.at(-1)?.words.map((wort) => wort.text)).toEqual(["Rechnung", "NL-900123"]);
+    expect(await belege.belegSeitenAngaben(actor, pdf.id)).toMatchObject({ ok: true, seiten: 1 });
+    const bild = await belege.belegSeitenbild(actor, pdf.id, 1, 600);
+    assert(bild && bild !== "ausgelastet");
+    expect([...bild.bytes.slice(0, 4)]).toEqual(PNG);
+    const text = await belege.belegSeitentext(actor, pdf.id, 1);
+    assert(text && text !== "ausgelastet");
+    expect(text.lines.at(-1)?.words.map((wort) => wort.text)).toEqual(["Rechnung", "NL-900123"]);
 
     const unbekannt = "00000000-0000-4000-8000-000000000000";
     for (const id of [jpeg.id, unbekannt]) {
-      expect(await belege.belegSeitenAngaben(id)).toBeNull();
-      expect(await belege.belegSeitenbild(id, 1, 600)).toBeNull();
-      expect(await belege.belegSeitentext(id, 1)).toBeNull();
+      expect(await belege.belegSeitenAngaben(actor, id)).toBeNull();
+      expect(await belege.belegSeitenbild(actor, id, 1, 600)).toBeNull();
+      expect(await belege.belegSeitentext(actor, id, 1)).toBeNull();
     }
+  }, 30_000);
+
+  it("findet die Werte des Belegs in seinem PDF und meldet einen ausgelesenen, der dort nicht steht (#2028)", async () => {
+    const pdf = await documents.uploadDocument(actor, {
+      bytes: textPdf(["Kontor Nord\nRechnung Nr. KN-4711      vom 30.09.2025\n\nRechnungsbetrag 40,27 EUR"]),
+      filename: "kontor.pdf",
+    });
+    await sql`update documents set extracted_by = 'ki', invoice_number = 'KN-4711', document_date = '2025-09-30', due_date = '2025-10-15', stated_gross = 4027 where id = ${pdf.id}`;
+    const seiten = await import("./belegseiten.ts");
+    using angaben = vi.spyOn(seiten, "belegSeitenAngaben").mockResolvedValueOnce({ ok: false, grund: "ausgelastet" });
+    await expect(belege.belegFundstellen(actor, pdf.id)).resolves.toBe("ausgelastet");
+    expect(angaben).toHaveBeenCalledWith(actor, pdf.id);
+    using text = vi.spyOn(seiten, "belegSeitentext").mockResolvedValueOnce("ausgelastet");
+    await expect(belege.belegFundstellen(actor, pdf.id)).resolves.toBe("ausgelastet");
+    expect(text).toHaveBeenCalledWith(actor, pdf.id, 1);
+    const fund = await belege.belegFundstellen(actor, pdf.id);
+    assert(fund && fund !== "ausgelastet");
+    expect(fund?.gefunden.map((f) => [f.nr, f.feld, f.seite])).toEqual([
+      [1, "invoiceNumber", 1],
+      [2, "documentDate", 1],
+      [3, "gesamt", 1],
+    ]);
+    // Die Box liegt auf der Zeile des Werts: textPdf setzt Zeile n bei 780 − 14 · n Punkt über dem Fuß einer 842 Punkt hohen Seite
+    const nummer = fund?.gefunden[0]?.box;
+    expect(nummer?.y).toBeGreaterThan((842 - 780) / 842);
+    expect(nummer?.y).toBeLessThan((842 - 766 + 2) / 842);
+    expect(fund?.nichtGefunden).toEqual([]);
+    // Fällig am ist nicht ausgelesen worden, also kein Hinweis; eine falsch gelesene Nummer schon
+    await sql`update documents set invoice_number = 'KN-4717' where id = ${pdf.id}`;
+    const neu = await belege.belegFundstellen(actor, pdf.id);
+    assert(neu && neu !== "ausgelastet");
+    expect(neu.nichtGefunden.map((f) => f.feld)).toEqual(["invoiceNumber"]);
+  }, 30_000);
+
+  it("meldet bei Reverse Charge die selbst geschuldete Steuer nicht als fehlend und sucht Positionen netto (#2028)", async () => {
+    const pdf = await documents.uploadDocument(actor, {
+      bytes: textPdf(["Cloudwerk B.V.\nInvoice KN-4712      30.09.2025\nNet 1.000,00 EUR\nReverse charge\nTotal 1.000,00 EUR"]),
+      filename: "cloudwerk.pdf",
+    });
+    await sql`update documents set extracted_by = 'ki', reverse_charge = 'eu', invoice_number = 'KN-4712', document_date = '2025-09-30',
+      net = 100000, tax = 19000, gross = 100000, stated_gross = 100000 where id = ${pdf.id}`;
+    await sql`insert into document_amounts (document_id, tax_rate, net, tax) values (${pdf.id}, 1900, 100000, 19000)`;
+    await sql`insert into document_splits (document_id, position, tax_rate, net, tax) values (${pdf.id}, 1, 1900, 100000, 19000)`;
+    const fund = await belege.belegFundstellen(actor, pdf.id);
+    assert(fund && fund !== "ausgelastet");
+    expect(fund?.gefunden.find((f) => f.feld === "position-1")?.wert).toBe("1.000,00");
+    expect(fund?.gefunden.map((f) => f.feld)).toContain("gesamt");
+    expect(fund?.nichtGefunden).toEqual([]);
+  }, 30_000);
+
+  it("meldet ausgelesene Steuer und Gesamt aus extraction.lautBeleg als fehlend, abweichende nicht (#2028)", async () => {
+    const pdf = await documents.uploadDocument(actor, {
+      bytes: textPdf(["Kontor Nord\nRechnung Nr. KN-4713      vom 30.09.2025\n\nRechnungsbetrag 40,27 EUR"]),
+      filename: "kontor-laut-beleg.pdf",
+    });
+    const extraction = { lautBeleg: { gesamt: 9999, steuer: { "1900": 777 } } };
+    await sql`update documents set extracted_by = 'ki', extraction = ${JSON.stringify(extraction)}::jsonb, invoice_number = 'KN-4713', document_date = '2025-09-30',
+      net = 4090, tax = 777, gross = 4867, stated_gross = 9999 where id = ${pdf.id}`;
+    await sql`insert into document_amounts (document_id, tax_rate, net, tax) values (${pdf.id}, 1900, 4090, 777)`;
+    const neu = await belege.belegFundstellen(actor, pdf.id);
+    assert(neu && neu !== "ausgelastet");
+    expect(neu.nichtGefunden.map((f) => f.feld)).toEqual(["steuer-1900", "gesamt"]);
   }, 30_000);
 
   it("liefert eine Seite über /api/belegseite als Bild, das der Browser nicht speichert; was es nicht gibt, ist nicht gefunden", async () => {
@@ -108,6 +174,11 @@ describe.skipIf(!testDatabaseUrl)("Seiten eines Belegs aus der Ablage (Postgres,
     expect(gescannt.headers.get("content-type")).toBe("image/jpeg");
     expect([...new Uint8Array(await gescannt.arrayBuffer()).slice(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
 
+    using bild = vi.spyOn(await import("./index.ts"), "belegSeitenbild").mockResolvedValueOnce("ausgelastet");
+    const voll = await abruf("1", "600");
+    expect(voll.status).toBe(429);
+    expect(voll.headers.get("Cache-Control")).toContain("no-store");
+    expect(bild).toHaveBeenCalledWith("inhaber", pdf.id, 1, 600);
     const gibtEsNicht = [
       ["3", "600"],
       ["0", "600"],
@@ -122,7 +193,7 @@ describe.skipIf(!testDatabaseUrl)("Seiten eines Belegs aus der Ablage (Postgres,
 
   it("beendet beim Herunterfahren den Prozess, der PDFs liest: Laufende und wartende Seiten hielten den Server sonst am Leben", async () => {
     const pdf = await documents.uploadDocument(actor, { bytes: textPdf(["Herunterfahren 4711"]), filename: "herunterfahren.pdf" });
-    expect(await belege.belegSeitenAngaben(pdf.id)).toMatchObject({ ok: true, seiten: 1 });
+    expect(await belege.belegSeitenAngaben(actor, pdf.id)).toMatchObject({ ok: true, seiten: 1 });
     expect(pdfProzesse()).toHaveLength(1);
 
     // Im Build bringt das Bundle der Nitro-Plugins eine eigene Kopie der Module mit (wie bei db/index.ts)
