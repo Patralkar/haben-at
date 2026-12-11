@@ -29,7 +29,7 @@ describe("Österreichische lineare Jahres-AfA", () => {
     expect(lineareJahresAfa({ ...anlage, afaBasis: 100_001 }, jahr)).toEqual({ afa, restbuchwert });
   });
 
-  it("rundet einen halben Cent auf und schreibt denselben Cent im Folgejahr nicht erneut ab", () => {
+  it("rundet im arithmetischen Einjahresfall einen halben Cent auf und zählt ihn nur einmal", () => {
     const gering = { ...anlage, afaBasis: 1, nutzungsdauer: 1 };
     expect(lineareJahresAfa(gering, 2026)).toEqual({ afa: 1, restbuchwert: 0 });
     expect(lineareJahresAfa(gering, 2027)).toEqual({ afa: 0, restbuchwert: 0 });
@@ -51,8 +51,9 @@ describe("Österreichische lineare Jahres-AfA", () => {
     expect(verbleibend).toBe(0);
   });
 
-  it("rundet auch bei großen ganzzahligen Eingaben ohne Gleitkommafehler", () => {
+  it("rundet bei arithmetischen Grenzwerten für Betrag und Nutzungsdauer ohne Gleitkommafehler", () => {
     const afaBasis = Number.MAX_SAFE_INTEGER;
+    // Ein Jahr dient hier als arithmetischer Grenzwert.
     expect(lineareJahresAfa({ ...anlage, afaBasis, nutzungsdauer: 1 }, 2026)).toEqual({
       afa: 4_503_599_627_370_496,
       restbuchwert: 4_503_599_627_370_495,
