@@ -80,4 +80,12 @@ describe("Österreichische lineare Jahres-AfA", () => {
   it.each([0, -1, 2026.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity])("meldet das ungültige Wirtschaftsjahr %s", (jahr) => {
     expect(lineareJahresAfa(anlage, jahr)).toBeNull();
   });
+
+  it("meldet eine ungültige Nutzungsdauer auch bei ausstehender Inbetriebnahme", () => {
+    expect(lineareJahresAfa({ ...anlage, inbetriebnahme: null, nutzungsdauer: -3 }, 2026)).toBeNull();
+  });
+
+  it("meldet ein ungültiges Wirtschaftsjahr auch bei ausstehender Inbetriebnahme", () => {
+    expect(lineareJahresAfa({ ...anlage, inbetriebnahme: null }, 2026.5)).toBeNull();
+  });
 });
