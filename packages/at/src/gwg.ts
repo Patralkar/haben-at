@@ -59,6 +59,10 @@ function gueltigeZahlung(zahlung: GwgZahlung): boolean {
  * und die grundsätzliche Vorsteuerabzugsberechtigung sind vor dem Aufruf fachlich zu bestimmen.
  * Nicht berücksichtigt: gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis.
  * Ein Anlagenobjekt gemäß GwgAnlage wird vorausgesetzt.
+ * Bei einer vollständigen Einmalzahlung bestimmt der Aufrufer vorab das konkrete Anlagegut, seine gesamten
+ * maßgeblichen Kosten, die eindeutige Zuordnung der Zahlung und das Datum des tatsächlichen steuerlichen Abflusses.
+ * `sofortabschreibung` gibt an, ob das Wahlrecht ausgeübt wurde. Unbestimmte Vorauszahlungen, Guthaben und bloße
+ * Zahlungsreservierungen qualifizieren sich nicht als Einmalzahlungen. Das Zahlungsmittel wird nicht ausgewertet.
  * Ungültige Feldwerte ergeben null; nicht unterstützte Rechtsstände oder Zahlungsfälle werden ausgewiesen.
  * Das Ergebnis ist keine Buchung und darf nicht zusätzlich zur regulären AfA angesetzt werden.
  */
@@ -74,17 +78,21 @@ export function gwgSofortabschreibung(anlage: GwgAnlage): GwgErgebnis | null {
   if (!Number.isSafeInteger(kosten)) return null;
 
   const ohneAbzug = { kosten, abzug: 0, abzugsjahr: null };
-  if (anschaffungsdatum < "2023-01-01") {
+  if (anschaffungsdatum < "2023-01-01" || (zahlung.art === "einmalig" && zahlung.datum < "2023-01-01")) {
     return { ...ohneAbzug, zulaessig: null, abzug: null, grund: "rechtsstand-nicht-unterstuetzt" };
   }
   if (kosten > GWG_GRENZE) return { ...ohneAbzug, zulaessig: false, grund: "grenze-ueberschritten" };
   if (entgeltlicheUeberlassung) return { ...ohneAbzug, zulaessig: false, grund: "entgeltliche-ueberlassung" };
   if (!sofortabschreibung) return { ...ohneAbzug, zulaessig: true, grund: "wahlrecht-nicht-ausgeuebt" };
   if (zahlung.art === "offen") return { ...ohneAbzug, zulaessig: true, grund: "offen" };
-  if (zahlung.art === "teilzahlungen" || zahlung.datum < anschaffungsdatum) {
+  if (zahlung.art === "teilzahlungen") {
     return { ...ohneAbzug, zulaessig: true, abzug: null, grund: "zahlung-nicht-unterstuetzt" };
   }
 
-  // § 13 EStG: Bei E/A-Rechnung ist das Zahlungsjahr maßgeblich, nicht die Inbetriebnahme.
+  // § 13 EStG und EStR Rz 1473, 3896 und 4623: Auch bei zuordenbarer vollständiger Vorauszahlung zählt das Zahlungsjahr.
+  // https://ris.bka.gv.at/eli/bgbl/1988/400/P13/NOR40241821
+  // https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5 (Rz 1473)
+  // https://findok.bmf.gv.at/findok/volltext?segmentId=82635c96-c216-41ce-a45c-ed88b4bcd843 (Rz 3896)
+  // https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb (Rz 4623)
   return { kosten, zulaessig: true, abzug: kosten, abzugsjahr: kosten === 0 ? null : Number(zahlung.datum.slice(0, 4)), grund: null };
 }

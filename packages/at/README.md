@@ -42,16 +42,18 @@ Zur entgeltlichen Überlassung bestimmte Güter sind ausgeschlossen, soweit die 
 `zahlung.art` beschreibt den Zahlungsstatus.
 
 - `offen`: vollständig unbezahlt, `datum: null`.
-- `einmalig`: vollständige Zahlung in einem Vorgang, gültiges Zahlungsdatum im Format `JJJJ-MM-TT`.
+- `einmalig`: vollständige Zahlung in einem Vorgang, auch vor der Anschaffung oder Herstellung. `datum` gibt den steuerlich maßgeblichen Geldabfluss im Format `JJJJ-MM-TT` an.
 - `teilzahlungen`: mehrere Zahlungen oder eine bereits erfolgte Teilzahlung mit offenem Rest, `datum: null`. Diese Fälle werden bei zulässigem, gewähltem Sofortabzug nicht berechnet.
 
-Einmalzahlungen mit Zahlungsdatum vor dem Anschaffungs- oder Herstellungsdatum werden bei zulässigem, gewähltem Sofortabzug ebenfalls nicht berechnet. Bei gleichem Kalenderdatum wird die zeitliche Reihenfolge innerhalb dieses Tages nicht unterschieden.
+Für vollständige Vorauszahlungen muss der Aufrufer das konkrete betriebliche Anlagegut und seine gesamten maßgeblichen Kosten kennen. Er ordnet die Zahlung eindeutig zu, bestimmt den tatsächlichen steuerlichen Geldabfluss und gibt mit `sofortabschreibung` an, ob das Wahlrecht ausgeübt wurde. Unbestimmte Vorauszahlungen, Guthaben und bloße Zahlungsreservierungen gelten nicht als Einmalzahlungen. Die Ermittlung des Abflusszeitpunkts anhand des Zahlungsmittels liegt beim Aufrufer.
+
+Bei ausgeübtem Wahlrecht fällt ein zulässiger Sofortabzug auch beim Jahreswechsel ins Zahlungsjahr. Eine vollständige Zahlung am 18. Dezember 2026 für eine Anschaffung am 8. Jänner 2027 wird dem Jahr 2026 zugeordnet. [EStR Rz 1473](https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5) · [EStR Rz 4623](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb)
 
 Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte ergeben `null` als gesamte Rückgabe.
 
 | Fall | Rückgabewerte |
 | --- | --- |
-| Anschaffung oder Herstellung vor 2023 | `zulaessig: null`, `abzug: null` |
+| Anschaffung, Herstellung oder bekannte vollständige Zahlung vor 2023 | `zulaessig: null`, `abzug: null` |
 | Grenze überschritten oder steuerlich ausschließende entgeltliche Überlassung | `zulaessig: false`, `abzug: 0` |
 | Grundsätzlich zulässig, Sofortabzug nicht gewählt oder Zahlung vollständig offen | `zulaessig: true`, `abzug: 0` |
 | Zulässig und gewählt, Zahlungsfall außerhalb des Berechnungsumfangs | `zulaessig: true`, `abzug: null`, `grund: "zahlung-nicht-unterstuetzt"` |
