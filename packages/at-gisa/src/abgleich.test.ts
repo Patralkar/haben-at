@@ -130,3 +130,19 @@ describe("Schreibweise von Namen mit Akzenten und Sonderzeichen", () => {
     expect(await pruefe(gisa, kontakt)).toBe("abweichend");
   });
 });
+
+describe("Format der GISA-Zahl (haben-at#61)", () => {
+  it("Leerzeichen in der Zahl zählen nicht", async () => {
+    const { fetch, aufrufe } = fakeFetch({ body: fixture("gewerbe-firma.xml") });
+    const ergebnis = await pruefeGisaZahl(gisaClient({ apikey: "key", fetch }), { ...firma, gisaZahl: " 0012 345 678 " }, jetzt);
+    expect(ergebnis.ergebnis).toBe("gefunden");
+    expect(aufrufe).toHaveLength(1);
+  });
+
+  it.each(["ABC123", "", "123456789012", "12-34"])("„%s“ ist ungültig, ohne Anfrage an GISA", async (gisaZahl) => {
+    const { fetch, aufrufe } = fakeFetch({ body: fixture("gewerbe-firma.xml") });
+    const ergebnis = await pruefeGisaZahl(gisaClient({ apikey: "key", fetch }), { ...firma, gisaZahl }, jetzt);
+    expect(ergebnis).toMatchObject({ ergebnis: "nicht_pruefbar", grund: "Ungültige GISA-Zahl: erwartet werden 1 bis 10 Ziffern.", roh: null });
+    expect(aufrufe).toHaveLength(0);
+  });
+});

@@ -1,5 +1,5 @@
 import type { Gewerbe, Inhaber, Standort } from "./antwort.ts";
-import type { GisaAntwort, GisaClient } from "./client.ts";
+import { type GisaAntwort, type GisaClient, istGisaZahl } from "./client.ts";
 
 /**
  * Prüfung eines Geschäftspartners gegen GISA (haben-at#2). Ergebnis ist immer einer von vier Fällen: gefunden,
@@ -126,8 +126,13 @@ function nichtPruefbar<T>(antwort: Exclude<GisaAntwort<T>, { art: "ok" }>, zeitp
 
 /** Prüfung über die GISA-Zahl mit Abgleich von Name, Standort, Wortlaut und ob das Gewerbe aufrecht ist */
 export async function pruefeGisaZahl(client: GisaClient, kontakt: Kontaktdaten, jetzt: () => Date = () => new Date()): Promise<Pruefergebnis> {
-  const antwort = await client.gewerbe(kontakt.gisaZahl.trim());
+  const gisaZahl = kontakt.gisaZahl.replace(/\s/g, "");
   const zeitpunkt = jetzt().toISOString();
+  // Ein Tippfehler im Format ist kein „nicht gefunden“: Über das Gewerbe sagt er nichts aus (haben-at#61)
+  if (!istGisaZahl(gisaZahl)) {
+    return { ergebnis: "nicht_pruefbar", grund: "Ungültige GISA-Zahl: erwartet werden 1 bis 10 Ziffern.", zeitpunkt, roh: null };
+  }
+  const antwort = await client.gewerbe(gisaZahl);
   if (antwort.art === "meldung" && antwort.meldung.code === NICHT_GEFUNDEN) return { ergebnis: "nicht_gefunden", zeitpunkt, roh: antwort.roh };
   if (antwort.art !== "ok") return nichtPruefbar(antwort, zeitpunkt);
   const abweichungen = vergleiche(kontakt, antwort.daten);
