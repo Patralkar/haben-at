@@ -160,6 +160,19 @@ describe("Österreichische GWG-Sofortabschreibung", () => {
     });
   });
 
+  it.each([{ nettokosten: 100_001 }, { nettokosten: 75_000, entgeltlicheUeberlassung: true }, { nettokosten: 90_000, sofortabschreibung: false }])(
+    "prüft den Rechtsstand bei Vorauszahlung vor 2023 zuerst: %j",
+    (aenderung) => {
+      expect(pruefe({ ...aenderung, anschaffungsdatum: "2023-01-08", zahlung: { art: "einmalig", datum: "2022-12-31" } })).toEqual({
+        kosten: aenderung.nettokosten,
+        zulaessig: null,
+        abzug: null,
+        abzugsjahr: null,
+        grund: "rechtsstand-nicht-unterstuetzt",
+      });
+    },
+  );
+
   it("weist Teilzahlungen als nicht unterstützten Zahlungsfall aus", () => {
     expect(pruefe({ zahlung: { art: "teilzahlungen", datum: null } })).toEqual({
       kosten: 100_000,
