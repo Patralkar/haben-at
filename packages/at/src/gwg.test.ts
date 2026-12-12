@@ -122,10 +122,46 @@ describe("Österreichische GWG-Sofortabschreibung", () => {
   });
 
   it.each([
-    { art: "teilzahlungen", datum: null },
-    { art: "einmalig", datum: "2026-05-31" },
-  ] as const)("weist nicht unterstützte Zahlungsfälle aus: %j", (zahlung) => {
-    expect(pruefe({ zahlung })).toEqual({
+    ["2026-12-08", "2026-12-01", 90_000, 2026],
+    ["2027-01-08", "2026-12-18", 90_000, 2026],
+    ["2027-01-08", "2026-12-18", 100_000, 2026],
+    ["2023-01-08", "2023-01-01", 90_000, 2023],
+  ] as const)("ordnet die vollständige Vorauszahlung für %s vom %s über %i Cent dem Zahlungsjahr zu", (anschaffungsdatum, datum, kosten, abzugsjahr) => {
+    expect(pruefe({ anschaffungsdatum, nettokosten: kosten, zahlung: { art: "einmalig", datum } })).toEqual({
+      kosten,
+      zulaessig: true,
+      abzug: kosten,
+      abzugsjahr,
+      grund: null,
+    });
+  });
+
+  it.each([
+    { aenderung: { nettokosten: 100_001 }, kosten: 100_001, zulaessig: false, grund: "grenze-ueberschritten" },
+    { aenderung: { nettokosten: 90_000, sofortabschreibung: false }, kosten: 90_000, zulaessig: true, grund: "wahlrecht-nicht-ausgeuebt" },
+    { aenderung: { nettokosten: 90_000, entgeltlicheUeberlassung: true }, kosten: 90_000, zulaessig: false, grund: "entgeltliche-ueberlassung" },
+  ])("liefert bei vollständiger Vorauszahlung 0 Cent für $grund", ({ aenderung, kosten, zulaessig, grund }) => {
+    expect(pruefe({ ...aenderung, anschaffungsdatum: "2027-01-08", zahlung: { art: "einmalig", datum: "2026-12-18" } })).toEqual({
+      kosten,
+      zulaessig,
+      abzug: 0,
+      abzugsjahr: null,
+      grund,
+    });
+  });
+
+  it("weist eine vollständige Vorauszahlung vor 2023 bei späterer Anschaffung als nicht unterstützt aus", () => {
+    expect(pruefe({ anschaffungsdatum: "2023-01-08", nettokosten: 90_000, zahlung: { art: "einmalig", datum: "2022-12-31" } })).toEqual({
+      kosten: 90_000,
+      zulaessig: null,
+      abzug: null,
+      abzugsjahr: null,
+      grund: "rechtsstand-nicht-unterstuetzt",
+    });
+  });
+
+  it("weist Teilzahlungen als nicht unterstützten Zahlungsfall aus", () => {
+    expect(pruefe({ zahlung: { art: "teilzahlungen", datum: null } })).toEqual({
       kosten: 100_000,
       zulaessig: true,
       abzug: null,
