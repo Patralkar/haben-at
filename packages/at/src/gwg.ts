@@ -1,8 +1,9 @@
 import type { Cents } from "@haben/core";
 import { istKalenderdatum } from "./kilometergeld.ts";
 
-// § 13 EStG 1988 idF BGBl. I Nr. 10/2022, ab 2023, ohne gesetzliches Enddatum.
+// § 13 EStG 1988 idF BGBl. I Nr. 10/2022. Anwendungsbeginn ab 2023 nach § 124b Z 387 EStG 1988.
 // https://ris.bka.gv.at/eli/bgbl/1988/400/P13/NOR40241821
+// https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=124b
 const GWG_GRENZE: Cents = 100_000;
 
 export type GwgZahlung = { art: "offen"; datum: null } | { art: "teilzahlungen"; datum: null } | { art: "einmalig"; datum: string };
@@ -14,7 +15,11 @@ export interface GwgAnlage {
   umsatzsteuer: Cents;
   /** Grundsätzlich abzugsfähige Vorsteuer, auch wenn sie noch nicht freigegeben ist (#37). */
   abziehbareVorsteuer: Cents;
-  /** Entgeltliche Überlassung, die § 13 EStG ausschließt (fachlich vorab eingeordnet). */
+  /**
+   * True, wenn die entgeltliche Überlassung nach § 13 EStG die GWG-Sofortabschreibung ausschließt.
+   * Die fachliche Einordnung erfolgt vor dem Aufruf (EStR Rz 3895).
+   * https://findok.bmf.gv.at/findok/volltext?segmentId=82635c96-c216-41ce-a45c-ed88b4bcd843
+   */
   entgeltlicheUeberlassung: boolean;
   sofortabschreibung: boolean;
   /** Tatsächlicher Zahlungsstand; einmalig bedeutet vollständige Zahlung in einem Vorgang. */
@@ -53,7 +58,8 @@ function gueltigeZahlung(zahlung: GwgZahlung): boolean {
  * Einnahmen-Ausgaben-Rechnung im Kalenderwirtschaftsjahr. Die Kosten einer wirtschaftlichen Einheit
  * und die grundsätzliche Vorsteuerabzugsberechtigung sind vor dem Aufruf fachlich zu bestimmen.
  * Nicht berücksichtigt: gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis.
- * Ungültige Eingaben ergeben null; nicht unterstützte Rechtsstände oder Zahlungsfälle werden ausgewiesen.
+ * Ein Anlagenobjekt gemäß GwgAnlage wird vorausgesetzt.
+ * Ungültige Feldwerte ergeben null; nicht unterstützte Rechtsstände oder Zahlungsfälle werden ausgewiesen.
  * Das Ergebnis ist keine Buchung und darf nicht zusätzlich zur regulären AfA angesetzt werden.
  */
 export function gwgSofortabschreibung(anlage: GwgAnlage): GwgErgebnis | null {
