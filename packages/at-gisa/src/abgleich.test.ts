@@ -139,6 +139,14 @@ describe("Format der GISA-Zahl (haben-at#61)", () => {
     expect(aufrufe).toHaveLength(1);
   });
 
+  it("auch Tabulator, Zeilenumbruch und geschütztes Leerzeichen zählen nicht", async () => {
+    const { fetch, aufrufe } = fakeFetch({ body: fixture("gewerbe-firma.xml") });
+    const gisaZahl = "\t0012\u00a0345\u202f678\r\n";
+    const ergebnis = await pruefeGisaZahl(gisaClient({ apikey: "key", fetch }), { ...firma, gisaZahl }, jetzt);
+    expect(ergebnis.ergebnis).toBe("gefunden");
+    expect(String(aufrufe[0]?.init.body)).toContain("<GISAZahl>0012345678</GISAZahl>");
+  });
+
   it.each(["ABC123", "", "123456789012", "12-34"])("„%s“ ist ungültig, ohne Anfrage an GISA", async (gisaZahl) => {
     const { fetch, aufrufe } = fakeFetch({ body: fixture("gewerbe-firma.xml") });
     const ergebnis = await pruefeGisaZahl(gisaClient({ apikey: "key", fetch }), { ...firma, gisaZahl }, jetzt);
