@@ -47,4 +47,16 @@ Zur entgeltlichen Überlassung bestimmte Güter sind ausgeschlossen, soweit die 
 
 Einmalzahlungen mit Zahlungsdatum vor dem Anschaffungs- oder Herstellungsdatum werden bei zulässigem, gewähltem Sofortabzug ebenfalls nicht berechnet. Bei gleichem Kalenderdatum wird die zeitliche Reihenfolge innerhalb dieses Tages nicht unterschieden.
 
-Frühere Anschaffungen als 2023 werden nicht unterstützt. Ein Ergebnis mit `abzug: null` ist kein feststehender Nullabzug; bei `abzug: 0` bleibt das Abzugsjahr leer. Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte ergeben `null`. Nicht enthalten sind gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis. Eine Buchung oder die Wahl des Abschreibungswegs ist nicht Teil dieser Funktion.
+Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte ergeben `null` als gesamte Rückgabe.
+
+| Fall | Rückgabewerte |
+| --- | --- |
+| Anschaffung oder Herstellung vor 2023 | `zulaessig: null`, `abzug: null` |
+| Grenze überschritten oder steuerlich ausschließende entgeltliche Überlassung | `zulaessig: false`, `abzug: 0` |
+| Grundsätzlich zulässig, Sofortabzug nicht gewählt oder Zahlung vollständig offen | `zulaessig: true`, `abzug: 0` |
+| Zulässig und gewählt, Zahlungsfall außerhalb des Berechnungsumfangs | `zulaessig: true`, `abzug: null`, `grund: "zahlung-nicht-unterstuetzt"` |
+| Zulässig und gewählt, unterstützte vollständige Zahlung | `zulaessig: true`, `abzug` in Cent. Bei positivem Abzugsbetrag enthält `abzugsjahr` das Zahlungsjahr. |
+
+Bei `abzug: 0` oder `abzug: null` ist `abzugsjahr: null`.
+
+Nicht enthalten sind gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis. Eine Buchung oder die Wahl des Abschreibungswegs ist nicht Teil dieser Funktion.
