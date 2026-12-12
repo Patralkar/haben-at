@@ -50,18 +50,35 @@ const ohneAkzente = (wert: string): string =>
     .replace(/\p{M}/gu, "")
     .replace(/[ßłđøæœħı]/g, (zeichen) => OHNE_ZERLEGUNG[zeichen] ?? zeichen);
 
-/** Schreibweisen eines Werts: ohne Akzente und zusätzlich umschrieben („Müller“: muller und mueller) */
-function schreibweisen(wert: string): string[] {
-  // NFC zuerst, damit die Umschrift auch zerlegt erfasste Umlaute findet
-  const klein = wert.normalize("NFC").toLocaleLowerCase("de-AT").replace(/\s+/g, " ").trim();
-  const umschrieben = klein.replace(/[äöüåøđ]/g, (zeichen) => UMSCHRIFT[zeichen] ?? zeichen);
-  return [ohneAkzente(klein), ohneAkzente(umschrieben)];
+/** Schreibweisen eines Worts: ohne Akzente und zusätzlich umschrieben („müller“: muller und mueller) */
+function schreibweisen(wort: string): string[] {
+  const umschrieben = wort.replace(/[äöüåøđ]/g, (zeichen) => UMSCHRIFT[zeichen] ?? zeichen);
+  return [ohneAkzente(wort), ohneAkzente(umschrieben)];
 }
 
-/** Für den Vergleich zählen Groß- und Kleinschreibung, Akzente, Umschreibungen und mehrfache Leerzeichen nicht (haben-at#58) */
+// NFC zuerst, damit die Umschrift auch zerlegt erfasste Umlaute findet. Die Trennzeichen bleiben als eigene Teile.
+const woerter = (wert: string): string[] =>
+  wert
+    .normalize("NFC")
+    .toLocaleLowerCase("de-AT")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(/([ -])/);
+
+/**
+ * Für den Vergleich zählen Groß- und Kleinschreibung, Akzente, Umschreibungen und mehrfache Leerzeichen nicht (haben-at#58).
+ * Wort für Wort, weil in einem Namen ein Zeichen weggelassen und ein anderes umschrieben sein kann („Soren Mueller“).
+ */
 const gleich = (a: string, b: string): boolean => {
-  const andere = schreibweisen(b);
-  return schreibweisen(a).some((schreibweise) => andere.includes(schreibweise));
+  const eigene = woerter(a);
+  const andere = woerter(b);
+  return (
+    eigene.length === andere.length &&
+    eigene.every((wort, i) => {
+      const moeglich = schreibweisen(andere[i] ?? "");
+      return schreibweisen(wort).some((schreibweise) => moeglich.includes(schreibweise));
+    })
+  );
 };
 
 function namenDes(inhaber: Inhaber): string[] {
