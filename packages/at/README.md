@@ -39,6 +39,12 @@ Die Grenze beträgt seit 2023 einschließlich 1.000 Euro. Grundsätzlich abzugsf
 
 Zur entgeltlichen Überlassung bestimmte Güter sind ausgeschlossen, soweit die Überlassung steuerlich schädlich ist. Bei ausgeübtem Wahlrecht fällt der Abzug bei E/A-Rechnung ins Zahlungsjahr, unabhängig von der Inbetriebnahme. [EStR Rz 3895–3897](https://findok.bmf.gv.at/findok/volltext?segmentId=82635c96-c216-41ce-a45c-ed88b4bcd843) · [USP/BMF](https://www.usp.gv.at/themen/steuern-finanzen/steuerliche-gewinnermittlung/weitere-informationen-zur-steuerlichen-gewinnermittlung/betriebseinnahmen-und-ausgaben/geringwertige-wirtschaftsgueter.html)
 
-`zahlung.art` unterscheidet vollständig offene (`offen`) und tatsächlich in einem Vorgang vollständig bezahlte (`einmalig`) Anschaffungen von mehreren Zahlungen (`teilzahlungen`). Mehrere Zahlungen sowie Einmalzahlungen mit Zahlungsdatum vor dem Anschaffungs- oder Herstellungsdatum werden bei zulässigem, gewähltem Sofortabzug nicht berechnet. Bei gleichem Kalenderdatum wird die zeitliche Reihenfolge innerhalb dieses Tages nicht unterschieden.
+`zahlung.art` beschreibt den Zahlungsstatus.
+
+- `offen`: vollständig unbezahlt, `datum: null`.
+- `einmalig`: vollständige Zahlung in einem Vorgang, gültiges Zahlungsdatum im Format `JJJJ-MM-TT`.
+- `teilzahlungen`: mehrere Zahlungen oder eine bereits erfolgte Teilzahlung mit offenem Rest, `datum: null`. Diese Fälle werden bei zulässigem, gewähltem Sofortabzug nicht berechnet.
+
+Einmalzahlungen mit Zahlungsdatum vor dem Anschaffungs- oder Herstellungsdatum werden bei zulässigem, gewähltem Sofortabzug ebenfalls nicht berechnet. Bei gleichem Kalenderdatum wird die zeitliche Reihenfolge innerhalb dieses Tages nicht unterschieden.
 
 Frühere Anschaffungen als 2023 werden nicht unterstützt. Ein Ergebnis mit `abzug: null` ist kein feststehender Nullabzug; bei `abzug: 0` bleibt das Abzugsjahr leer. Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte ergeben `null`. Nicht enthalten sind gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis. Eine Buchung oder die Wahl des Abschreibungswegs ist nicht Teil dieser Funktion.
