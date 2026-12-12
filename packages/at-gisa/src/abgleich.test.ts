@@ -125,6 +125,7 @@ describe("Schreibweise von Namen mit Akzenten und Sonderzeichen", () => {
     ["Novák", "Nowak"],
     ["Muller", "Mueller"],
     ["Søren", "Sören Berg"],
+    ["Anna-Maria Gruber", "Anna Maria Gruber"],
   ])("%s im Register, %s am Kontakt: abweichend", async (gisa, kontakt) => {
     expect(await pruefe(gisa, kontakt)).toBe("abweichend");
   });
