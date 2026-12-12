@@ -134,6 +134,20 @@ describe("Österreichische GWG-Sofortabschreibung", () => {
     });
   });
 
+  it.each([
+    { aenderung: { nettokosten: 100_001 }, kosten: 100_001, zulaessig: false, grund: "grenze-ueberschritten" },
+    { aenderung: { nettokosten: 75_000, entgeltlicheUeberlassung: true }, kosten: 75_000, zulaessig: false, grund: "entgeltliche-ueberlassung" },
+    { aenderung: { nettokosten: 90_000, sofortabschreibung: false }, kosten: 90_000, zulaessig: true, grund: "wahlrecht-nicht-ausgeuebt" },
+  ])("liefert bei Teilzahlungen 0 Cent für $grund", ({ aenderung, kosten, zulaessig, grund }) => {
+    expect(pruefe({ ...aenderung, zahlung: { art: "teilzahlungen", datum: null } })).toEqual({
+      kosten,
+      zulaessig,
+      abzug: 0,
+      abzugsjahr: null,
+      grund,
+    });
+  });
+
   it("liefert bei Nullkosten keinen Abzugsbetrag und kein Abzugsjahr", () => {
     expect(pruefe({ nettokosten: 0, umsatzsteuer: 0, abziehbareVorsteuer: 0 })).toEqual({
       kosten: 0,
