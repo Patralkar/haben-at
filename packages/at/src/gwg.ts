@@ -62,8 +62,9 @@ function gueltigeZahlung(zahlung: GwgZahlung): boolean {
  * Vorauszahlungen setzen einen im Zahlungszeitpunkt erwartbaren betrieblichen Zusammenhang und einen
  * wirtschaftlich begründeten Zahlungsgrund und Betrag voraus. Beim Aufruf müssen das konkrete Anlagegut,
  * die Gesamtkosten, die Zuordnung der Zahlung und das Datum des steuerlichen Abflusses feststehen.
- * `sofortabschreibung` gibt an, ob das Wahlrecht ausgeübt wurde. Unbestimmte Vorauszahlungen, Guthaben und bloße
- * Zahlungsreservierungen qualifizieren sich nicht als Einmalzahlungen. Das Zahlungsmittel wird nicht ausgewertet.
+ * `sofortabschreibung` gibt an, ob das Wahlrecht ausgeübt wurde. Unzugeordnete Beträge oder Beträge unter
+ * fortbestehender wirtschaftlicher Verfügungsmacht qualifizieren sich nicht. Auch bei Guthaben beurteilt der
+ * Aufrufer Abfluss und Zuordnung. Die Funktion wertet das Zahlungsmittel nicht aus.
  * Ungültige Feldwerte ergeben null; nicht unterstützte Rechtsstände oder Zahlungsfälle werden ausgewiesen.
  * Das Ergebnis ist keine Buchung und darf nicht zusätzlich zur regulären AfA angesetzt werden.
  */
