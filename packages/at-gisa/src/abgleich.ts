@@ -39,9 +39,30 @@ export interface Kontaktdaten {
 // Code 1000: „GISA-Zahl nicht gefunden oder ungültig“ (technische Dokumentation V2, GetGewerbeV2)
 const NICHT_GEFUNDEN = 1000;
 
-/** Für den Vergleich: Groß- und Kleinschreibung und mehrfache Leerzeichen zählen nicht */
-const gleich = (a: string, b: string): boolean => normal(a) === normal(b);
-const normal = (wert: string): string => wert.normalize("NFC").toLocaleLowerCase("de-AT").replace(/\s+/g, " ").trim();
+// Kleingeschriebene Zeichen, die NFD nicht in Grundbuchstabe und Akzent zerlegt
+const OHNE_ZERLEGUNG: Record<string, string> = { ß: "ss", ł: "l", đ: "d", ø: "o", æ: "ae", œ: "oe", ħ: "h", ı: "i" };
+// Übliche Umschreibungen, etwa aus Systemen, die nur ASCII kennen
+const UMSCHRIFT: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", å: "aa", ø: "oe", đ: "dj" };
+
+const ohneAkzente = (wert: string): string =>
+  wert
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[ßłđøæœħı]/g, (zeichen) => OHNE_ZERLEGUNG[zeichen] ?? zeichen);
+
+/** Schreibweisen eines Werts: ohne Akzente und zusätzlich umschrieben („Müller“: muller und mueller) */
+function schreibweisen(wert: string): string[] {
+  // NFC zuerst, damit die Umschrift auch zerlegt erfasste Umlaute findet
+  const klein = wert.normalize("NFC").toLocaleLowerCase("de-AT").replace(/\s+/g, " ").trim();
+  const umschrieben = klein.replace(/[äöüåøđ]/g, (zeichen) => UMSCHRIFT[zeichen] ?? zeichen);
+  return [ohneAkzente(klein), ohneAkzente(umschrieben)];
+}
+
+/** Für den Vergleich zählen Groß- und Kleinschreibung, Akzente, Umschreibungen und mehrfache Leerzeichen nicht (haben-at#58) */
+const gleich = (a: string, b: string): boolean => {
+  const andere = schreibweisen(b);
+  return schreibweisen(a).some((schreibweise) => andere.includes(schreibweise));
+};
 
 function namenDes(inhaber: Inhaber): string[] {
   if (inhaber.art === "juristisch") return [inhaber.firmenname];

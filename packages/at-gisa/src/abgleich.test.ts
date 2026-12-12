@@ -92,3 +92,34 @@ describe("Prüfung eines Partners gegen GISA (haben-at#2)", () => {
     expect(offline.ergebnis).toBe("nicht_pruefbar");
   });
 });
+
+describe("Schreibweise von Namen mit Akzenten und Sonderzeichen", () => {
+  const pruefe = async (gisa: string, kontakt: string) => {
+    const body = fixture("gewerbe-firma.xml").replaceAll("Beispiel Handels GmbH", gisa);
+    return (await pruefeGisaZahl(clientMit({ body }), { gisaZahl: "0012345678", name: kontakt }, jetzt)).ergebnis;
+  };
+
+  it.each([
+    ["Novák", "Novak"],
+    ["Łukasz", "Lukasz"],
+    ["Đorđević", "Djordjevic"],
+    ["Đorđević", "Dordevic"],
+    ["Søren", "Soren"],
+    ["Søren", "Soeren"],
+    ["Ștefan", "Stefan"],
+    ["Nuñez", "Nunez"],
+    ["İlkay Işık", "ilkay isik"],
+    ["Müller Weiß", "Mueller Weiss"],
+    ["Müller", "Muller"],
+  ])("%s im Register, %s am Kontakt: gefunden", async (gisa, kontakt) => {
+    expect(await pruefe(gisa, kontakt)).toBe("gefunden");
+  });
+
+  it.each([
+    ["Novák", "Nowak"],
+    ["Muller", "Mueller"],
+    ["Søren", "Sören Berg"],
+  ])("%s im Register, %s am Kontakt: abweichend", async (gisa, kontakt) => {
+    expect(await pruefe(gisa, kontakt)).toBe("abweichend");
+  });
+});
