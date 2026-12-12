@@ -59,8 +59,9 @@ function gueltigeZahlung(zahlung: GwgZahlung): boolean {
  * und die grundsätzliche Vorsteuerabzugsberechtigung sind vor dem Aufruf fachlich zu bestimmen.
  * Nicht berücksichtigt: gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis.
  * Ein Anlagenobjekt gemäß GwgAnlage wird vorausgesetzt.
- * Bei einer vollständigen Einmalzahlung bestimmt der Aufrufer vorab das konkrete Anlagegut, seine gesamten
- * maßgeblichen Kosten, die eindeutige Zuordnung der Zahlung und das Datum des tatsächlichen steuerlichen Abflusses.
+ * Vorauszahlungen setzen einen im Zahlungszeitpunkt erwartbaren betrieblichen Zusammenhang und einen
+ * wirtschaftlich begründeten Zahlungsgrund und Betrag voraus. Beim Aufruf müssen das konkrete Anlagegut,
+ * die Gesamtkosten, die Zuordnung der Zahlung und das Datum des steuerlichen Abflusses feststehen.
  * `sofortabschreibung` gibt an, ob das Wahlrecht ausgeübt wurde. Unbestimmte Vorauszahlungen, Guthaben und bloße
  * Zahlungsreservierungen qualifizieren sich nicht als Einmalzahlungen. Das Zahlungsmittel wird nicht ausgewertet.
  * Ungültige Feldwerte ergeben null; nicht unterstützte Rechtsstände oder Zahlungsfälle werden ausgewiesen.
