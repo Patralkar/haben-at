@@ -113,6 +113,10 @@ describe("Schreibweise von Namen mit Akzenten und Sonderzeichen", () => {
     ["Müller", "Muller"],
     // Zerlegt erfasst (u mit kombinierendem Trema, etwa aus macOS-Dateinamen)
     ["Mu\u0308ller", "Mueller"],
+    // Beides in einem Namen: ein Zeichen weggelassen, ein anderes umschrieben
+    ["Søren Müller", "Soren Mueller"],
+    ["Håkan Jürgens", "Hakan Juergens"],
+    ["Đorđević-Müller", "Djordjevic-Muller"],
   ])("%s im Register, %s am Kontakt: gefunden", async (gisa, kontakt) => {
     expect(await pruefe(gisa, kontakt)).toBe("gefunden");
   });
