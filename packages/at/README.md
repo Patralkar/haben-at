@@ -49,7 +49,7 @@ Bereits bei Leistung der Vorauszahlung muss ernsthaft mit dem betrieblichen Zusa
 
 Unzugeordnete Beträge und Beträge unter fortbestehender wirtschaftlicher Verfügungsmacht, etwa bloße Zahlungsreservierungen, gelten nicht als qualifizierte Einmalzahlungen. Bei Verwendung eines Guthabens beurteilt der Aufrufer den tatsächlichen steuerlichen Abfluss und die Zuordnung zum konkreten Anlagegut. Die Funktion wertet das Zahlungsmittel nicht selbst aus. [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) · [EStR Rz 4620–4621](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb)
 
-Bei ausgeübtem Wahlrecht fällt ein zulässiger Sofortabzug auch beim Jahreswechsel ins Zahlungsjahr. Eine vollständige Zahlung am 18. Dezember 2026 für eine Anschaffung am 8. Jänner 2027 wird dem Jahr 2026 zugeordnet. [EStR Rz 1473](https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5) · [EStR Rz 4623](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb)
+Eine vollständige Zahlung am 18. Dezember 2026 für eine Anschaffung am 8. Jänner 2027 wird dem Jahr 2026 zugeordnet. [EStR Rz 1473](https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5) · [EStR Rz 4623](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb)
 
 Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte ergeben `null` als gesamte Rückgabe.
 
