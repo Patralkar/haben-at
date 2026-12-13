@@ -20,12 +20,20 @@ describe("Nutzungsdauer beweglicher Anlagegüter in Österreich (#34)", () => {
     });
   });
 
-  it.each(ASSET_KIND_KEYS)("schlägt für die Anlageart %s weder eine Methode außer linear noch eine Dauer vor", (anlageart) => {
-    const pruefung = pruefeNutzungsdauerAT({ anlageart, nutzungsdauer: null, fahrzeug: anlageart === "kfz" ? neuerPkw : null });
-    expect(pruefung).toEqual({ ok: false, grund: "angaben-fehlen", fehlend: ["nutzungsdauer"] });
+  it.each(ASSET_KIND_KEYS)("gibt für die Anlageart %s keine Dauer vor und übernimmt eine geschätzte für die lineare AfA", (anlageart) => {
+    const fahrzeug = anlageart === "kfz" ? ({ art: "anderes" } as const) : null;
+    expect(pruefeNutzungsdauerAT({ anlageart, nutzungsdauer: null, fahrzeug })).toEqual({ ok: false, grund: "angaben-fehlen", fehlend: ["nutzungsdauer"] });
+    expect(pruefeNutzungsdauerAT({ anlageart, nutzungsdauer: 3, fahrzeug })).toEqual({
+      ok: true,
+      methode: "linear",
+      nutzungsdauer: 3,
+      mindestnutzungsdauerHalbjahre: null,
+    });
   });
 
   it.each([
+    // Die Untergrenze geht `nicht-mehrjaehrig` vor
+    [1, { ok: false, grund: "unter-mindestnutzungsdauer", mindestnutzungsdauerHalbjahre: 16 }],
     [6, { ok: false, grund: "unter-mindestnutzungsdauer", mindestnutzungsdauerHalbjahre: 16 }],
     [7, { ok: false, grund: "unter-mindestnutzungsdauer", mindestnutzungsdauerHalbjahre: 16 }],
     [8, { ok: true, methode: "linear", nutzungsdauer: 8, mindestnutzungsdauerHalbjahre: 16 }],
@@ -108,6 +116,7 @@ describe("Nutzungsdauer beweglicher Anlagegüter in Österreich (#34)", () => {
     ["Fahrzeugeinordnung bei EDV", { anlageart: "edv", nutzungsdauer: 3, fahrzeug: neuerPkw }],
     ["gebraucht ohne Vornutzung", { anlageart: "kfz", nutzungsdauer: 8, fahrzeug: { art: "pkw-kombi", zustand: "gebraucht", bisherigeNutzungHalbjahre: 0 } }],
     ["Vornutzung gebrochen", { anlageart: "kfz", nutzungsdauer: 8, fahrzeug: { art: "pkw-kombi", zustand: "gebraucht", bisherigeNutzungHalbjahre: 1.5 } }],
+    ["unbekannter Zustand", { anlageart: "kfz", nutzungsdauer: 8, fahrzeug: { art: "pkw-kombi", zustand: "vorfuehr", bisherigeNutzungHalbjahre: 6 } }],
     ["unbekannte Fahrzeugart", { anlageart: "kfz", nutzungsdauer: 8, fahrzeug: { art: "boot" } }],
     ["unbekannte Ausnahme", { anlageart: "kfz", nutzungsdauer: 8, fahrzeug: { art: "pkw-kombi-ausnahme", ausnahme: "vermietung" } }],
   ])("liefert null bei ungültiger Eingabe: %s", (_fall, eingabe) => {
