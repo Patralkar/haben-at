@@ -25,12 +25,13 @@ export interface TagesgeldStand {
  * Verwaltungspraxis: EStR 2000 Rz 1378 wendet LStR 2002 Rz 278 bis 318 auf Reisen Selbständiger sinngemäß an.
  * LStR Rz 311 erkennt Tagesgeld auch für eintägige Reisen an und wendet VwGH 30.10.2001, 95/14/0013, nicht an.
  *
- * Der letzte Stand endet am 31.12.2026: Die Fassung von § 26 EStG 1988 ab 1.1.2027 (BGBl. I Nr. 88/2026) ist noch nicht
- * geprüft, und ohne bestätigten Stand wird nicht gerechnet.
+ * Ab 17.10.2026 gilt § 26 EStG 1988 idF BGBl. I Nr. 88/2026 mit unverändertem lit. b. Der letzte Stand endet am
+ * 31.12.2026: Auch ab 1.1.2027 nennt lit. b 30 €, aber die LStR für 2027 sind noch nicht geprüft, und ohne bestätigten
+ * Stand wird nicht gerechnet.
  */
 export const TAGESGELD_STAENDE: readonly TagesgeldStand[] = [
   {
-    id: "estg-2025",
+    id: "estg-2025-01",
     gueltigAb: "2025-01-01",
     gueltigBis: "2026-12-31",
     tagessatz: 3000,
@@ -38,8 +39,10 @@ export const TAGESGELD_STAENDE: readonly TagesgeldStand[] = [
     mindestentfernung: 25_000,
     quelle:
       "§ 4 Abs. 5 und § 26 Z 4 lit. b EStG 1988 idF BGBl. I Nr. 144/2024, § 124b Z 468, " +
-      "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=26&FassungVom=2025-01-01; " +
-      "EStR 2000 Rz 1378 iVm LStR 2002 Rz 278, 280, 300 bis 303, 311 und 314 (Fassung vom 18.12.2025), " +
+      "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=26&FassungVom=2025-01-01, " +
+      "ab 17.10.2026 idF BGBl. I Nr. 88/2026 mit unverändertem lit. b, " +
+      "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=26&FassungVom=2026-12-13; " +
+      "EStR 2000 Rz 1378 iVm LStR 2002 Rz 278, 280, 300 bis 310, 311 und 314 (Fassung vom 18.12.2025), " +
       "LStR 2002 Rz 311 https://findok.bmf.gv.at/findok/volltext?dokumentId=f9e83b4c-0110-4705-a741-240b22984632&segmentId=0985320a-7471-48c7-956d-1298c524ae60",
   },
 ];

@@ -7,9 +7,9 @@ import { TAGESGELD_STAENDE, type TagesgeldStand } from "./tagesgeld-saetze.ts";
  * entsteht nach einer Anfangsphase von fünf bzw. fünfzehn Tagen, auch in einem regelmäßig bereisten Einsatzgebiet.
  * Die Beurteilung aus früheren Einsätzen gehört nicht zu dieser Berechnung.
  */
-export type EinsatzortStatus = "kein-weiterer-mittelpunkt" | "weiterer-mittelpunkt" | "ungeklaert";
+export const EINSATZORT_STATUS = ["kein-weiterer-mittelpunkt", "weiterer-mittelpunkt", "ungeklaert"] as const;
 
-const EINSATZORT_STATUS: readonly string[] = ["kein-weiterer-mittelpunkt", "weiterer-mittelpunkt", "ungeklaert"];
+export type EinsatzortStatus = (typeof EINSATZORT_STATUS)[number];
 
 /** Eine ausschließlich betrieblich veranlasste Inlandsreise eines Selbständigen mit Abfahrt und Rückkehr am selben Tag */
 export interface EintaegigeInlandsreise {
@@ -51,17 +51,19 @@ export type TagesgeldErgebnis =
 
 export const TAGESGELD_GRUND_LABEL: Record<KeinTagesgeldGrund | TagesgeldUngueltigGrund | "einsatzort-ungeklaert", string> = {
   "hoechstens-drei-stunden": "Reise dauert höchstens drei Stunden",
-  "unter-mindestentfernung": "Mindestentfernung von 25 km unterschritten",
+  "unter-mindestentfernung": "Mindestentfernung vom Mittelpunkt der Tätigkeit unterschritten",
   "weiterer-mittelpunkt": "weiterer Mittelpunkt der Tätigkeit",
   "einsatzort-ungeklaert": "Prüfung erforderlich: Status des Einsatzorts ungeklärt",
   "ungueltige-eingabe": "ungültige Eingabe",
   "uhrzeit-nicht-eindeutig": "Uhrzeit wegen der Zeitumstellung nicht eindeutig",
   "ungueltige-zeitfolge": "ungültige Zeitfolge",
-  mehrtaegig: "mehrtägige Reise außerhalb des ersten Umfangs",
+  mehrtaegig: "mehrtägige Reisen werden noch nicht berechnet",
   "zeitraum-nicht-unterstuetzt": "Zeitraum nicht unterstützt",
 };
 
 const DREI_STUNDEN = 180;
+const ZWEI_UHR = 120;
+const DREI_UHR = 180;
 
 interface Zeitpunkt {
   datum: string;
@@ -70,44 +72,42 @@ interface Zeitpunkt {
 }
 
 function zeitpunkt(wert: string): Zeitpunkt | null {
+  if (typeof wert !== "string") return null;
   const [, datum, stunde, minute] = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(wert) ?? [];
   if (!datum || !istKalenderdatum(datum)) return null;
   return { datum, minute: Number(stunde) * 60 + Number(minute) };
 }
 
-/** Tag des Monats (1 bis 31) des letzten Sonntags; Monat 1 bis 12 */
-function letzterSonntag(jahr: number, monat: number): number {
-  const letzterTag = new Date(Date.UTC(jahr, monat, 0));
-  return letzterTag.getUTCDate() - letzterTag.getUTCDay();
+/** Letzter Sonntag des Monats (1 bis 12) als JJJJ-MM-TT */
+function letzterSonntag(jahr: number, monat: number): string {
+  const tag = new Date(Date.UTC(jahr, monat, 0));
+  tag.setUTCDate(tag.getUTCDate() - tag.getUTCDay());
+  return tag.toISOString().slice(0, 10);
 }
 
 /**
- * Abstand der Wiener Uhrzeit zu UTC in Minuten, oder null für eine Uhrzeit, die es am Umstellungstag nicht oder doppelt
- * gibt. Sommerzeit gilt vom letzten Sonntag im März bis zum letzten Sonntag im Oktober, umgestellt um 1:00 UTC
- * (Art. 2 und 3 der Richtlinie 2000/84/EG).
+ * Um wie viele Minuten die Wiener Uhr am selben Tag bis zu diesem Zeitpunkt vorgestellt wurde: am letzten Sonntag im
+ * März springt sie um 2:00 auf 3:00 (+60), am letzten Sonntag im Oktober um 3:00 auf 2:00 (−60), umgestellt um 1:00 UTC
+ * (Art. 2 und 3 der Richtlinie 2000/84/EG). Null für eine Uhrzeit, die es an diesem Tag nicht oder doppelt gibt.
  */
-function wienerUtcAbstand({ datum, minute }: Zeitpunkt): number | null {
+function uhrsprung({ datum, minute }: Zeitpunkt): number | null {
   const jahr = Number(datum.slice(0, 4));
-  const maerz = `${jahr}-03-${String(letzterSonntag(jahr, 3)).padStart(2, "0")}`;
-  const oktober = `${jahr}-10-${String(letzterSonntag(jahr, 10)).padStart(2, "0")}`;
-  const zweiUhr = 120;
-  const dreiUhr = 180;
-  if (datum === maerz) return minute < zweiUhr ? 60 : minute < dreiUhr ? null : 120;
-  if (datum === oktober) return minute < zweiUhr ? 120 : minute < dreiUhr ? null : 60;
-  // ISO-Daten lassen sich als Text vergleichen
-  return maerz < datum && datum < oktober ? 120 : 60;
+  const sprung = datum === letzterSonntag(jahr, 3) ? 60 : datum === letzterSonntag(jahr, 10) ? -60 : 0;
+  if (sprung === 0 || minute < ZWEI_UHR) return 0;
+  return minute < DREI_UHR ? null : sprung;
 }
 
 function standAm(datum: string): TagesgeldStand | undefined {
   return TAGESGELD_STAENDE.find((s) => s.gueltigAb <= datum && datum <= s.gueltigBis);
 }
 
+/** Prüft zur Laufzeit, was der Typ verspricht: Die Eingaben kommen später aus Formular und Server */
 function eingabeGueltig(reise: EintaegigeInlandsreise): boolean {
   const { entfernung, einsatzort, geschaeftsessen } = reise;
   return (
     Number.isSafeInteger(entfernung) &&
     entfernung >= 0 &&
-    EINSATZORT_STATUS.includes(einsatzort) &&
+    (EINSATZORT_STATUS as readonly string[]).includes(einsatzort) &&
     typeof geschaeftsessen?.mittagessen === "boolean" &&
     typeof geschaeftsessen.abendessen === "boolean"
   );
@@ -117,10 +117,10 @@ function eingabeGueltig(reise: EintaegigeInlandsreise): boolean {
 function dauerAmSelbenTag(abfahrt: Zeitpunkt, rueckkehr: Zeitpunkt): number | TagesgeldUngueltigGrund {
   if (rueckkehr.datum > abfahrt.datum) return "mehrtaegig";
   if (rueckkehr.datum < abfahrt.datum) return "ungueltige-zeitfolge";
-  const abstandAbfahrt = wienerUtcAbstand(abfahrt);
-  const abstandRueckkehr = wienerUtcAbstand(rueckkehr);
-  if (abstandAbfahrt === null || abstandRueckkehr === null) return "uhrzeit-nicht-eindeutig";
-  const dauer = rueckkehr.minute - abstandRueckkehr - (abfahrt.minute - abstandAbfahrt);
+  const sprungAbfahrt = uhrsprung(abfahrt);
+  const sprungRueckkehr = uhrsprung(rueckkehr);
+  if (sprungAbfahrt === null || sprungRueckkehr === null) return "uhrzeit-nicht-eindeutig";
+  const dauer = rueckkehr.minute - sprungRueckkehr - (abfahrt.minute - sprungAbfahrt);
   return dauer > 0 ? dauer : "ungueltige-zeitfolge";
 }
 
@@ -139,11 +139,11 @@ export function tagesgeldEintaegigeInlandsreise(reise: EintaegigeInlandsreise): 
   const rueckkehr = zeitpunkt(reise.rueckkehr);
   if (!abfahrt || !rueckkehr || !eingabeGueltig(reise)) return { art: "ungueltig", grund: "ungueltige-eingabe" };
 
-  const dauer = dauerAmSelbenTag(abfahrt, rueckkehr);
-  if (typeof dauer === "string") return { art: "ungueltig", grund: dauer };
-
   const stand = standAm(abfahrt.datum);
   if (!stand) return { art: "ungueltig", grund: "zeitraum-nicht-unterstuetzt" };
+
+  const dauer = dauerAmSelbenTag(abfahrt, rueckkehr);
+  if (typeof dauer === "string") return { art: "ungueltig", grund: dauer };
 
   if (dauer <= DREI_STUNDEN) return { art: "kein-tagesgeld", grund: "hoechstens-drei-stunden", betrag: 0 };
   if (reise.entfernung < stand.mindestentfernung) return { art: "kein-tagesgeld", grund: "unter-mindestentfernung", betrag: 0 };

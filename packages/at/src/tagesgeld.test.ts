@@ -17,7 +17,7 @@ function reise(abfahrt: string, rueckkehr: string, abweichend: Partial<Eintaegig
 const MITTAGESSEN = { geschaeftsessen: { mittagessen: true, abendessen: false } };
 
 // Testfälle 1 bis 14 aus https://github.com/Speicherstadt/haben-at/issues/35; Erwartungen aus § 26 Z 4 lit. b EStG 1988
-// idF BGBl. I Nr. 144/2024 (§ 124b Z 468) sowie EStR 2000 Rz 1378 iVm LStR 2002 Rz 278, 280, 300 bis 303, 311 und 314
+// idF BGBl. I Nr. 144/2024 (§ 124b Z 468) sowie EStR 2000 Rz 1378 iVm LStR 2002 Rz 278, 280, 300 bis 310, 311 und 314
 describe("Tagesgeld für eintägige betriebliche Inlandsreisen (#35)", () => {
   it("1: genau drei Stunden ergeben kein Tagesgeld", () => {
     expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "11:00"))).toEqual({ art: "kein-tagesgeld", grund: "hoechstens-drei-stunden", betrag: 0 });
@@ -26,7 +26,7 @@ describe("Tagesgeld für eintägige betriebliche Inlandsreisen (#35)", () => {
   it("2: drei Stunden und eine Minute ergeben vier Zwölftel, 10,00 €", () => {
     expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "11:01"))).toEqual({
       art: "betrag",
-      stand: "estg-2025",
+      stand: "estg-2025-01",
       dauerMinuten: 181,
       zwoelftel: 4,
       ausgangsbetrag: 1000,
@@ -59,7 +59,7 @@ describe("Tagesgeld für eintägige betriebliche Inlandsreisen (#35)", () => {
   it("7: Hartberg–Wien von 07:30 bis 17:45 ergibt 11/12, 27,50 €", () => {
     expect(tagesgeldEintaegigeInlandsreise(reise("07:30", "17:45"))).toEqual({
       art: "betrag",
-      stand: "estg-2025",
+      stand: "estg-2025-01",
       dauerMinuten: 615,
       zwoelftel: 11,
       ausgangsbetrag: 2750,
@@ -129,8 +129,10 @@ describe("Tagesgeld für eintägige betriebliche Inlandsreisen (#35)", () => {
     expect(tagesgeldEintaegigeInlandsreise(reise("2026-03-10T09:00", "2026-03-09T18:00"))).toEqual(zeitfolge);
   });
 
-  it("14: Rückkehr an einem späteren Tag liegt außerhalb des ersten Umfangs", () => {
-    expect(tagesgeldEintaegigeInlandsreise(reise("2026-12-09T20:00", "2026-12-10T06:00"))).toEqual({ art: "ungueltig", grund: "mehrtaegig" });
+  it("14: Rückkehr an einem späteren Tag liegt außerhalb des ersten Umfangs, auch um Mitternacht", () => {
+    const mehrtaegig = { art: "ungueltig", grund: "mehrtaegig" };
+    expect(tagesgeldEintaegigeInlandsreise(reise("2026-12-09T20:00", "2026-12-10T06:00"))).toEqual(mehrtaegig);
+    expect(tagesgeldEintaegigeInlandsreise(reise("2026-12-09T14:00", "2026-12-10T00:00"))).toEqual(mehrtaegig);
   });
 
   it("Zeitumstellung: gezählt wird die tatsächliche Dauer in Wiener Ortszeit", () => {
@@ -159,6 +161,28 @@ describe("Tagesgeld für eintägige betriebliche Inlandsreisen (#35)", () => {
     expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { entfernung: -1 }))).toEqual(ungueltig);
     expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { entfernung: 25.5 }))).toEqual(ungueltig);
     expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { einsatzort: "unbekannt" as never }))).toEqual(ungueltig);
+  });
+
+  it("ungültige Eingaben, die der Typ ausschließt, werden zur Laufzeit erkannt", () => {
+    const ungueltig = { art: "ungueltig", grund: "ungueltige-eingabe" };
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { entfernung: Number.NaN }))).toEqual(ungueltig);
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { entfernung: "25000" as never }))).toEqual(ungueltig);
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { abfahrt: 800 as never }))).toEqual(ungueltig);
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { geschaeftsessen: undefined as never }))).toEqual(ungueltig);
+    const mittagessenAlsText = { geschaeftsessen: { mittagessen: "ja", abendessen: false } as never };
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", mittagessenAlsText))).toEqual(ungueltig);
+    const ohneAbendessen = { geschaeftsessen: { mittagessen: false } as never };
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", ohneAbendessen))).toEqual(ungueltig);
+  });
+
+  it("Reihenfolge der Gründe: erst Dauer, dann Entfernung, dann Einsatzort", () => {
+    const amMittelpunkt = { einsatzort: "weiterer-mittelpunkt" as const };
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "11:00", amMittelpunkt))).toMatchObject({ grund: "hoechstens-drei-stunden" });
+    expect(tagesgeldEintaegigeInlandsreise(reise("08:00", "18:00", { ...amMittelpunkt, entfernung: 10_000 }))).toMatchObject({
+      grund: "unter-mindestentfernung",
+    });
+    // ohne Rechtsstand zählt der Zeitraum vor allen anderen Gründen
+    expect(tagesgeldEintaegigeInlandsreise(reise("2024-12-31T18:00", "2025-01-01T06:00"))).toMatchObject({ grund: "zeitraum-nicht-unterstuetzt" });
   });
 
   it("die Rechtsstände schließen lückenlos aneinander an, jeder mit glattem Zwölftel und Quelle", () => {
