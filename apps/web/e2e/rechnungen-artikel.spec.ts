@@ -10,6 +10,7 @@ import {
   axeVerstoesse,
   bestaetigen,
   durchlaufSeite,
+  editorMenue,
   kundeWaehlen,
   ohneAxeVerstoesse,
   trefferliste,
@@ -397,21 +398,16 @@ test("Textbausteine: Löschen fragt nach, Abbrechen behält den Baustein, Lösch
   await expect(liste).not.toContainText("Probetext zum Löschen");
 });
 
-// Kopf-Aktionen am Handy brechen um, statt seitlich aus dem Bild zu laufen (#1790); die Hauptaktion schließt rechts ab
-test("Handy: Knöpfe im Seitenkopf brechen um, ohne aus dem Bild zu ragen", async () => {
+test("Bank am Handy: kein globaler Dateiimport im Seitenkopf", async () => {
   const vorher = page.viewportSize();
   await page.setViewportSize(HANDY);
   try {
     await go("/bank");
-    const aktionen = page.locator(".main > .page-head .actions");
-    await expect(aktionen).toBeVisible();
-    await expect(aktionen).toHaveCSS("flex-wrap", "wrap");
-    const ueberlauf = await aktionen.evaluate((el) => el.scrollWidth - el.clientWidth);
+    const kopf = page.locator(".main > .page-head");
+    await expect(kopf.getByRole("heading", { name: "Bank", exact: true })).toBeVisible();
+    await expect(kopf.getByRole("button")).toHaveCount(0);
+    const ueberlauf = await kopf.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(ueberlauf).toBeLessThanOrEqual(1);
-    const verbinden = aktionen.getByRole("button", { name: "Konto verbinden" });
-    await expect(verbinden).toBeVisible();
-    const [zeileBox, knopfBox] = [await aktionen.boundingBox(), await verbinden.boundingBox()];
-    expect(Math.abs(knopfBox!.x + knopfBox!.width - (zeileBox!.x + zeileBox!.width))).toBeLessThanOrEqual(1);
   } finally {
     if (vorher) await page.setViewportSize(vorher);
   }
@@ -540,7 +536,7 @@ test("Wiederkehrende Rechnung: Beschreibung über den Knopf, die Vorschau zeigt 
 
 test("Wiederkehrende Rechnung: Beschreibung einer gespeicherten Vorlage bleibt beim Leeren als Feld (#2642)", async () => {
   await go("/rechnungen/wiederkehrend/neu");
-  await page.getByLabel("Bezeichnung", { exact: true }).fill("Wartung mit Beschreibung");
+  await page.getByLabel("Name der Vorlage", { exact: true }).fill("Wartung mit Beschreibung");
   await kundeWaehlen(page);
   await bezeichnungFeld(page, 1).fill("Wartung");
   await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("100,00");
@@ -557,7 +553,7 @@ test("Wiederkehrende Rechnung: Beschreibung einer gespeicherten Vorlage bleibt b
   await expect(text).toBeFocused();
   await expect(page.getByRole("button", { name: "Beschreibung ergänzen zu Position 1" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Löschen", exact: true }).click();
+  await editorMenue(page, "Vorlage löschen");
   await bestaetigen(page, "Vorlage löschen");
   await expect(page).toHaveURL(/\/rechnungen\/wiederkehrend(?:\?.*)?$/);
 });
