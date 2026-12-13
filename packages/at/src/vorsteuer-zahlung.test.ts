@@ -10,7 +10,7 @@ import {
 
 // Erwartungen aus § 12 Abs. 1 Z 1 lit. a und b UStG 1994 idF BGBl. I Nr. 113/2024 und den Testfällen in #37
 const ist: UnternehmenAngabenAT = { besteuerung: "ist", vorjahresumsatz: 50_000_000, versorgungsunternehmen: false };
-const art = (u: UnternehmenAngabenAT, ueberrechnung = false) => zahlungsvoraussetzungAT(u, { ueberrechnung })?.art;
+const art = (u: UnternehmenAngabenAT, ueberrechnung = false) => zahlungsvoraussetzungAT(u, { ueberrechnung }).art;
 
 describe("Zahlung als zusätzliche Voraussetzung des Vorsteuerabzugs (#37)", () => {
   it("Istbesteuerung mit 500.000 € maßgeblichem Vorjahresumsatz: Ja", () => {
@@ -58,6 +58,16 @@ describe("Zahlung als zusätzliche Voraussetzung des Vorsteuerabzugs (#37)", () 
     });
     // Über der Grenze ist die Frage nach dem Versorgungsunternehmen gleichgültig
     expect(art({ ...ist, versorgungsunternehmen: null, vorjahresumsatz: 300_000_000 })).toBe("keine");
+  });
+
+  it("eine bestätigte Ausnahme braucht die Besteuerungsart nicht", () => {
+    const offen = { ...ist, besteuerung: null };
+    expect(zahlungsvoraussetzungAT(offen, { ueberrechnung: true })).toMatchObject({ art: "keine", grund: "ueberrechnung" });
+    expect(zahlungsvoraussetzungAT({ ...offen, versorgungsunternehmen: true }, { ueberrechnung: false })).toMatchObject({
+      art: "keine",
+      grund: "versorgungsunternehmen",
+    });
+    expect(art({ ...offen, vorjahresumsatz: 200_000_001 })).toBe("keine");
   });
 
   it("ungültiger Umsatz wird geklärt statt verglichen", () => {
@@ -137,8 +147,33 @@ describe("Vorsteuer nach Zahlung (#37, Testfälle der späteren Einbindung)", ()
 
   it("ohne Rechnung ist trotz Zahlung nichts abziehbar", () => {
     expect(vorsteuerJeMonatAT(beleg({ rechnungsdatum: null }), [{ datum: "2026-11-10", betrag: 120_000 }])).toEqual([]);
+    expect(vorsteuerNachZahlungAT(beleg({ rechnungsdatum: null }), 120_000)).toBe(0);
   });
 
+  it("unbezahlt bleibt auch nach der Leistung jeder Monat leer", () => {
+    expect(vorsteuerJeMonatAT(beleg(), [])).toEqual([]);
+  });
+
+  it("Zahlung am Tag der Rechnung zählt in deren Monat", () => {
+    expect(vorsteuerJeMonatAT(beleg(), [{ datum: "2026-10-20", betrag: 120_000 }])).toEqual([{ monat: "2026-10", vorsteuer: 20_000 }]);
+  });
+
+  it("mehrere Zahlungen eines Monats nach der Rechnung zählen zusammen", () => {
+    const zahlungen = ["2026-11-02", "2026-11-15", "2026-11-30"].map((datum): ZahlungAT => ({ datum, betrag: 40_000 }));
+    expect(vorsteuerJeMonatAT(beleg(), zahlungen)).toEqual([{ monat: "2026-11", vorsteuer: 20_000 }]);
+  });
+
+  it("Privatanteil über mehrere Monate: Rundung kumuliert, zusammen genau 7,00 €", () => {
+    const handy = beleg({ brutto: 6000, privatanteil: 30 });
+    const monate = (betraege: number[]) =>
+      vorsteuerJeMonatAT(
+        handy,
+        betraege.map((betrag, i): ZahlungAT => ({ datum: `2026-1${i}-25`, betrag })),
+      )?.map((m) => m.vorsteuer);
+    expect(monate([3000, 3000])).toEqual([350, 350]);
+    // 333 Cent Steuer, davon 100 privat; 667 und 200; 1000 und 300
+    expect(monate([2000, 2000, 2000])).toEqual([233, 234, 233]);
+  });
   it("Zahlungen in beliebiger Reihenfolge ergeben dieselben Monate", () => {
     const zahlungen = [
       { datum: "2026-12-10", betrag: 60_000 },
@@ -182,6 +217,14 @@ describe("kein Ergebnis statt eines falschen Werts", () => {
   it("ungültiger Privatanteil", () => {
     expect(vorsteuerNachZahlungAT(beleg({ privatanteil: 101 }), 120_000)).toBeNull();
     expect(vorsteuerNachZahlungAT(beleg({ privatanteil: -5 }), 120_000)).toBeNull();
+    expect(vorsteuerNachZahlungAT(beleg({ privatanteil: Number.NaN }), 120_000)).toBeNull();
+  });
+
+  it("Beleg über 0 € oder Bruchteile von Cent", () => {
+    expect(vorsteuerNachZahlungAT(beleg({ brutto: 0 }), 0)).toBeNull();
+    expect(vorsteuerJeMonatAT(beleg({ brutto: 0 }), [])).toBeNull();
+    expect(vorsteuerNachZahlungAT(beleg(), Number.NaN)).toBeNull();
+    for (const betrag of [0.5, Number.NaN]) expect(vorsteuerJeMonatAT(beleg(), [{ datum: "2026-11-10", betrag }])).toBeNull();
   });
 
   it("0 % ergibt keine Vorsteuer", () => {

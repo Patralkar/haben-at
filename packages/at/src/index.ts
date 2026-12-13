@@ -10,6 +10,6 @@ export {
   vorsteuerJeMonatAT,
   vorsteuerNachZahlungAT,
   type ZahlungAT,
-  type Zahlungsvoraussetzung,
+  type ZahlungsvoraussetzungAT,
   zahlungsvoraussetzungAT,
 } from "./vorsteuer-zahlung.ts";
