@@ -1,30 +1,23 @@
-import { formatEuro, type KilometergeldAnbieter } from "@haben/core";
+import type { KilometergeldAnbieter } from "@haben/core";
 import { kilometersatz } from "./kilometergeld.ts";
-import { FAHRZEUG_AT_LABEL, FAHRZEUGE_AT, KILOMETERGELD_STAENDE } from "./kilometergeld-saetze.ts";
+import { FAHRZEUG_AT_LABEL, FAHRZEUGE_AT } from "./kilometergeld-saetze.ts";
 
-/** 2025-07-01 → 1.7.2025 */
-function datumKurz(iso: string): string {
-  const [jahr, monat, tag] = iso.split("-");
-  return `${Number(tag)}.${Number(monat)}.${jahr}`;
-}
-
-/** Sätze des jüngsten Rechtsstands für den Hinweis; gerechnet wird je Fahrt mit dem Stand ihres Datums */
-function hinweis(): string {
-  const stand = KILOMETERGELD_STAENDE.at(-1);
-  if (!stand) return "Betriebliche Fahrten mit deinem privaten Fahrzeug: das amtliche Kilometergeld nach § 10 RGV.";
-  const saetze = FAHRZEUGE_AT.map((f) => `${FAHRZEUG_AT_LABEL[f]} ${formatEuro(stand.saetze[f])}`).join(", ");
-  return (
-    `Betriebliche Fahrten mit deinem privaten Fahrzeug: das amtliche Kilometergeld nach § 10 RGV, seit ${datumKurz(stand.gueltigAb)} je Kilometer ${saetze}. ` +
-    "Der Satz richtet sich nach dem Datum der Fahrt."
-  );
-}
+/**
+ * Hinweis über dem Formular, ohne Datum und Beträge: `hinweis` ist in der Schnittstelle ein fester Text, die Sätze hängen
+ * aber vom Datum der Fahrt ab. Ein „seit …“ wäre mit einem neuen Rechtsstand schon vor dessen Beginn oder nach dem Ende
+ * des letzten falsch; den Betrag je Fahrt zeigt das Formular selbst.
+ */
+const HINWEIS =
+  "Betriebliche Fahrten mit deinem privaten Pkw, Motorrad oder Fahrrad: das amtliche Kilometergeld nach § 10 RGV, für " +
+  "Betriebsausgaben über die Kilometergeldverordnung. Der Satz richtet sich nach dem Datum der Fahrt.";
 
 /**
  * Österreichischer Anbieter für die Nahtstelle Kilometergeld in Haben (Speicherstadt/haben#2359, haben-at#46): Satz und
- * Rechtsstand aus `kilometersatz`, ohne Satz (anderes Datum, unbekannte Fahrzeugart) bucht Haben nichts.
+ * Rechtsstand aus `kilometersatz` (§ 10 Abs. 3 und 5 RGV, § 1 und § 6 KmGV, BGBl. II Nr. 289/2024); ohne Satz (anderes
+ * Datum, unbekannte Fahrzeugart) lehnt Haben die Fahrt ab.
  */
 export const kilometergeldAT: KilometergeldAnbieter = {
   fahrzeuge: FAHRZEUGE_AT.map((id) => ({ id, label: FAHRZEUG_AT_LABEL[id] })),
-  satz: (datum, fahrzeug) => kilometersatz(datum, fahrzeug),
-  hinweis: hinweis(),
+  satz: kilometersatz,
+  hinweis: HINWEIS,
 };

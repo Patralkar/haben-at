@@ -27,10 +27,19 @@ describe("österreichischer Anbieter für das Kilometergeld in Haben (haben-at#4
     expect(fahrt("2026-04-14", 10, "andere")).toBeNull();
   });
 
-  it("nennt im Hinweis die Sätze des jüngsten Stands und nichts aus dem deutschen Recht", () => {
-    expect(kilometergeldAT.hinweis).toContain("seit 1.7.2025");
-    expect(kilometergeldAT.hinweis).toContain("Pkw oder Kombi 0,50 €");
-    expect(kilometergeldAT.hinweis).toContain("Motorrad oder Motorfahrrad 0,25 €");
-    expect(kilometergeldAT.hinweis).not.toMatch(/Entfernungspauschale|Betriebsstätte|BRKG|EStG/);
+  it("nennt im Hinweis die Fahrzeugarten und die Regel, aber kein Datum, keinen Betrag und nichts aus deutschem Recht", () => {
+    expect(kilometergeldAT.hinweis).toBe(
+      "Betriebliche Fahrten mit deinem privaten Pkw, Motorrad oder Fahrrad: das amtliche Kilometergeld nach § 10 RGV, für " +
+        "Betriebsausgaben über die Kilometergeldverordnung. Der Satz richtet sich nach dem Datum der Fahrt.",
+    );
+    expect(kilometergeldAT.hinweis).not.toMatch(/€|seit|\d{4}|Entfernungspauschale|Betriebsstätte|BRKG|EStG/);
+  });
+
+  it("alle Fahrzeugarten tragen die österreichischen Bezeichnungen", () => {
+    expect(kilometergeldAT.fahrzeuge).toEqual([
+      { id: "pkw", label: "Pkw oder Kombi" },
+      { id: "motorrad", label: "Motorrad oder Motorfahrrad" },
+      { id: "fahrrad", label: "Fahrrad oder E-Bike (bis 250 W und 25 km/h)" },
+    ]);
   });
 });
