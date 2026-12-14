@@ -23,3 +23,14 @@ export {
   type TagesgeldUngueltigGrund,
 } from "./tagesgeld.ts";
 export { TAGESGELD_STAENDE, type TagesgeldStand } from "./tagesgeld-saetze.ts";
+export {
+  type BelegAngabenAT,
+  type BelegZahlungAT,
+  UMSATZGRENZE_VORSTEUER_AT,
+  type UnternehmenAngabenAT,
+  vorsteuerJeMonatAT,
+  vorsteuerNachZahlungAT,
+  type ZahlungAT,
+  type ZahlungsvoraussetzungAT,
+  zahlungsvoraussetzungAT,
+} from "./vorsteuer-zahlung.ts";
