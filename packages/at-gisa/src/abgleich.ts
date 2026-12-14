@@ -1,5 +1,5 @@
 import type { Gewerbe, Inhaber, Standort } from "./antwort.ts";
-import type { GisaAntwort, GisaClient } from "./client.ts";
+import { type GisaAntwort, type GisaClient, istGisaZahl } from "./client.ts";
 
 /**
  * Prüfung eines Geschäftspartners gegen GISA (haben-at#2). Ergebnis ist immer einer von vier Fällen: gefunden,
@@ -39,9 +39,47 @@ export interface Kontaktdaten {
 // Code 1000: „GISA-Zahl nicht gefunden oder ungültig“ (technische Dokumentation V2, GetGewerbeV2)
 const NICHT_GEFUNDEN = 1000;
 
-/** Für den Vergleich: Groß- und Kleinschreibung und mehrfache Leerzeichen zählen nicht */
-const gleich = (a: string, b: string): boolean => normal(a) === normal(b);
-const normal = (wert: string): string => wert.normalize("NFC").toLocaleLowerCase("de-AT").replace(/\s+/g, " ").trim();
+// Kleingeschriebene Zeichen, die NFD nicht in Grundbuchstabe und Akzent zerlegt
+const OHNE_ZERLEGUNG: Record<string, string> = { ß: "ss", ł: "l", đ: "d", ø: "o", æ: "ae", œ: "oe", ħ: "h", ı: "i" };
+// Übliche Umschreibungen, etwa aus Systemen, die nur ASCII kennen
+const UMSCHRIFT: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", å: "aa", ø: "oe", đ: "dj" };
+
+const ohneAkzente = (wert: string): string =>
+  wert
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[ßłđøæœħı]/g, (zeichen) => OHNE_ZERLEGUNG[zeichen] ?? zeichen);
+
+/** Schreibweisen eines Worts: ohne Akzente und zusätzlich umschrieben („müller“: muller und mueller) */
+function schreibweisen(wort: string): string[] {
+  const umschrieben = wort.replace(/[äöüåøđ]/g, (zeichen) => UMSCHRIFT[zeichen] ?? zeichen);
+  return [ohneAkzente(wort), ohneAkzente(umschrieben)];
+}
+
+// NFC zuerst, damit die Umschrift auch zerlegt erfasste Umlaute findet. Die Trennzeichen bleiben als eigene Teile.
+const woerter = (wert: string): string[] =>
+  wert
+    .normalize("NFC")
+    .toLocaleLowerCase("de-AT")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(/([ -])/);
+
+/**
+ * Für den Vergleich zählen Groß- und Kleinschreibung, Akzente, Umschreibungen und mehrfache Leerzeichen nicht (haben-at#58).
+ * Wort für Wort, weil in einem Namen ein Zeichen weggelassen und ein anderes umschrieben sein kann („Soren Mueller“).
+ */
+const gleich = (a: string, b: string): boolean => {
+  const eigene = woerter(a);
+  const andere = woerter(b);
+  return (
+    eigene.length === andere.length &&
+    eigene.every((wort, i) => {
+      const moeglich = schreibweisen(andere[i] ?? "");
+      return schreibweisen(wort).some((schreibweise) => moeglich.includes(schreibweise));
+    })
+  );
+};
 
 function namenDes(inhaber: Inhaber): string[] {
   if (inhaber.art === "juristisch") return [inhaber.firmenname];
@@ -88,8 +126,13 @@ function nichtPruefbar<T>(antwort: Exclude<GisaAntwort<T>, { art: "ok" }>, zeitp
 
 /** Prüfung über die GISA-Zahl mit Abgleich von Name, Standort, Wortlaut und ob das Gewerbe aufrecht ist */
 export async function pruefeGisaZahl(client: GisaClient, kontakt: Kontaktdaten, jetzt: () => Date = () => new Date()): Promise<Pruefergebnis> {
-  const antwort = await client.gewerbe(kontakt.gisaZahl.trim());
+  const gisaZahl = kontakt.gisaZahl.replace(/\s/g, "");
   const zeitpunkt = jetzt().toISOString();
+  // Ein Tippfehler im Format ist kein „nicht gefunden“: Über das Gewerbe sagt er nichts aus (haben-at#61)
+  if (!istGisaZahl(gisaZahl)) {
+    return { ergebnis: "nicht_pruefbar", grund: "Ungültige GISA-Zahl: erwartet werden 1 bis 10 Ziffern.", zeitpunkt, roh: null };
+  }
+  const antwort = await client.gewerbe(gisaZahl);
   if (antwort.art === "meldung" && antwort.meldung.code === NICHT_GEFUNDEN) return { ergebnis: "nicht_gefunden", zeitpunkt, roh: antwort.roh };
   if (antwort.art !== "ok") return nichtPruefbar(antwort, zeitpunkt);
   const abweichungen = vergleiche(kontakt, antwort.daten);
