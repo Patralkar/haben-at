@@ -2,7 +2,7 @@
 
 Österreichische Regeln für Haben AT, ohne Datenbank und ohne Bezug auf die App. Die App nutzt das Paket erst, wenn Haben dafür eine Nahtstelle hat oder die Stelle vorläufig im Fork geändert ist (`.claude/rules/haben-at.md`, „Erst im Fork“).
 
-Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS. Für einen Zeitraum ohne Rechtsstand rechnet das Paket nicht, statt einen anderen Satz zu nehmen.
+Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verwaltungspraxis, in der Findok. Für einen Zeitraum ohne Rechtsstand rechnet das Paket nicht, statt einen anderen Satz zu nehmen.
 
 | Thema | Datei | Issue |
 | --- | --- | --- |
@@ -12,8 +12,11 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS. Für einen Zeitrau
 | Monat, in dem bei Sollbesteuerung die Umsatzsteuer gewöhnlicher inländischer Leistungen entsteht, mit Verschiebung bei später oder fehlender Rechnung (§ 19 Abs. 2 Z 1 lit. a UStG 1994) | `src/steuerentstehung.ts` | [haben-at#38](https://github.com/Speicherstadt/haben-at/issues/38) |
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
+| Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 
 Ein neues Jahr beim Kilometergeld: die dann geltende Fassung von § 10 RGV lesen, einen Stand in `KILOMETERGELD_STAENDE` ergänzen oder den letzten verlängern, und die Tests um das Jahr erweitern.
+
+Ein neues Jahr beim Tagesgeld: § 26 Z 4 lit. b EStG 1988 in der dann geltenden Fassung, EStR 2000 Rz 1378 und LStR 2002 Rz 278 bis 314 (Mindestentfernung, Zwölftel, Kürzung für Geschäftsessen) lesen, einen Stand in `TAGESGELD_STAENDE` ergänzen oder den letzten verlängern, und die Tests um das Jahr erweitern.
 
 Ein geänderter oder neuer Steuersatz: § 10 UStG 1994 in der neuen Fassung lesen, beim alten Satz `to` auf den letzten Tag vor dem Stichtag setzen, eine Zeile in `STEUERSAETZE_AT` ergänzen und die Tests um den Stichtag erweitern.
 
