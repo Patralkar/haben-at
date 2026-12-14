@@ -6,6 +6,17 @@ export { FAHRZEUG_AT_LABEL, FAHRZEUGE_AT, type FahrzeugAT, KILOMETERGELD_STAENDE
 export { sollMonatAT } from "./steuerentstehung.ts";
 export { istRegulaererSteuersatzAT, STEUERSAETZE_AT, steuersaetzeAmAT } from "./steuersaetze.ts";
 export {
+  EINSATZORT_STATUS,
+  type EinsatzortStatus,
+  type EintaegigeInlandsreise,
+  type KeinTagesgeldGrund,
+  TAGESGELD_GRUND_LABEL,
+  type TagesgeldErgebnis,
+  tagesgeldEintaegigeInlandsreise,
+  type TagesgeldUngueltigGrund,
+} from "./tagesgeld.ts";
+export { TAGESGELD_STAENDE, type TagesgeldStand } from "./tagesgeld-saetze.ts";
+export {
   type BelegAngabenAT,
   type BelegZahlungAT,
   UMSATZGRENZE_VORSTEUER_AT,
