@@ -3,6 +3,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { kleinunternehmerStand } from "../auswertungen/test-umsatz-stand.ts";
+import { pdfOf } from "../../test-erzeugtes-pdf.ts";
 
 type Sent = {
   to: string;
@@ -179,7 +180,7 @@ describe.skipIf(!testDatabaseUrl)("Rechnungen und Mahnungen per E-Mail (Postgres
     });
     const draft = await invoices.createDraft(actor, { ...data, paymentTermDays: 14, format: "zugferd" });
     const rechnung = await invoices.finalizeInvoice(actor, draft.id, kleinunternehmerStand);
-    const angebot = await quotes.finalizeQuote(actor, (await quotes.createQuoteDraft(actor, { ...data, validUntil: "2026-09-30" })).id);
+    const angebot = await quotes.finalizeQuote(actor, (await invoices.createQuoteDraft(actor, { ...data, validUntil: "2026-09-30" })).id);
     await contactPersons.updateContactPerson(actor, person, { name: "Mara Neuername" });
     expect((await dunning.dunningDraft(rechnung.id, "2026-10-15"))?.invoice.ansprechpartner).toBe(name);
     const eingabe = {
@@ -356,7 +357,7 @@ describe.skipIf(!testDatabaseUrl)("Rechnungen und Mahnungen per E-Mail (Postgres
 
   it("schickt Angebote mit PDF und eigenem Protokoll", async () => {
     const quotes = await import("./quotes.ts");
-    const draft = await quotes.createQuoteDraft(actor, {
+    const draft = await invoices.createQuoteDraft(actor, {
       contactId,
       issueDate: "2026-09-01",
       validUntil: "2026-09-30",
@@ -415,7 +416,7 @@ describe.skipIf(!testDatabaseUrl)("Rechnungen und Mahnungen per E-Mail (Postgres
     const quote = await quotes.finalizeQuote(
       actor,
       (
-        await quotes.createQuoteDraft(actor, {
+        await invoices.createQuoteDraft(actor, {
           contactId: english.id,
           issueDate: "2026-09-01",
           validUntil: "2026-09-30",
@@ -428,7 +429,7 @@ describe.skipIf(!testDatabaseUrl)("Rechnungen und Mahnungen per E-Mail (Postgres
         })
       ).id,
     );
-    expect(quote.pdf?.subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await pdfOf(quote)).subarray(0, 5).toString()).toBe("%PDF-");
     const quoteMail = await invoiceMail.quoteMailDraft(quote.id, "Mara Beispiel");
     // Eigener Betreff auf Englisch, der Text bleibt beim Standard
     expect(quoteMail.subject).toBe("Our quote AN-2026-001 from Mara Beispiel");

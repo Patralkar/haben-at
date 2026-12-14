@@ -7,7 +7,7 @@ description: >-
 
 # Jahreserklärungen
 
-Unter **Jahreserklärung** berechnet Haben für ein abgelaufenes Jahr die **Umsatzsteuererklärung**, für Einzelunternehmen und GbRs die **Anlage EÜR** mit dem Anlagenverzeichnis (**Anlage AVEÜR**) und für Einzelunternehmen den Gewinn [für die Einkommensteuer](#für-die-einkommensteuer). Bei einer GmbH oder UG stehen dort Umsatzsteuer-, [Körperschaft- und Gewerbesteuererklärung](#körperschaft--und-gewerbesteuererklärung-gmbh-und-ug); Bilanz, GuV und E-Bilanz stehen unter [Jahresabschluss](gmbh-abschluss.md#e-bilanz-gmbh-und-ug).
+Unter **Jahreserklärung** berechnet Haben für ein abgelaufenes Jahr die **Umsatzsteuererklärung**, für Einzelunternehmen in EÜR-Jahren und GbRs die **Anlage EÜR** mit dem Anlagenverzeichnis (**Anlage AVEÜR**) und für Einzelunternehmen den Gewinn [für die Einkommensteuer](#für-die-einkommensteuer). Bei einer GmbH oder UG stehen dort Umsatzsteuer-, [Körperschaft- und Gewerbesteuererklärung](#körperschaft--und-gewerbesteuererklärung-gmbh-und-ug); Bilanz, GuV und E-Bilanz stehen unter [Jahresabschluss](gmbh-abschluss.md#e-bilanz-gmbh-und-ug).
 
 Oben stehen die Erklärungen in der Reihenfolge, in der sie anstehen, jede mit ihrem Stand („Übermittelt“, „Außerhalb abgegeben“ oder „Noch nicht übermittelt“), darunter der **Nächste Schritt**. Je Erklärung zeigt die Seite Hinweise, die Summen und einen eigenen Bereich zum Übermitteln; die einzelnen Zeilen stehen eingeklappt hinter **Zeilen mit Kennzahl** bzw. **Zeilen mit Feldkennung**.
 
@@ -53,6 +53,8 @@ Ein Vermerk hält nicht die einzelnen Zeilen der Erklärung fest. Rechnet Haben 
 | Vorsteuer aus innergemeinschaftlichem Erwerb (Kz 61), Einfuhrumsatzsteuer (Kz 62) und aus §-13b-Leistungen (Kz 67) | Summe der zwölf Monate |
 | Vorauszahlungssoll | Summe der gesendeten oder vermerkten Voranmeldungen des Jahres, je Zeitraum die zuletzt abgegebene, dazu eine [Sondervorauszahlung](umsatzsteuer.md#sondervorauszahlung-berechnen) |
 | Abschlusszahlung bzw. Erstattung | Umsatzsteuer einschließlich § 13b und Erwerbsteuer minus Vorsteuer einschließlich Kz 61, 62 und 67 minus Vorauszahlungssoll |
+
+Eine Berichtigung des Vorsteuerabzugs nach § 15a UStG enthält die Erklärung nicht ([Wechsel zur Regelbesteuerung](einrichtung.md#wechsel-zur-regelbesteuerung)).
 
 Voranmeldungen, die du in einem anderen Programm abgegeben hast, fehlen im Vorauszahlungssoll, bis du sie in Haben [vermerkst](umsatzsteuer.md#abgabe-außerhalb-von-haben-vermerken); bis dahin stimmt die Abschlusszahlung nicht, und Haben weist darauf hin. Monate vor dem Beginn der Tätigkeit zählen nicht als fehlend; als Beginn gilt der erste Eintrag unter [Voranmeldungszeitraum](umsatzsteuer.md#voranmeldungszeitraum), wenn kein früheres Jahr einen hat. Wechselt das Finanzamt mitten im Jahr und hast du bisher nichts eingestellt, stell auch das Vorjahr ein, sonst gilt der Wechsel als Beginn.
 
@@ -148,7 +150,9 @@ Die Einkommensteuererklärung gibst du in Mein ELSTER ab; Haben rechnet und send
 | --- | --- |
 | Anlage | selbständige Arbeit: Anlage S, Gewerbebetrieb: Anlage G, aus der **Einkunftsart** der Firmendaten |
 | Tätigkeit | „Art des Betriebs“ aus den Firmendaten |
-| Gewinn oder Verlust | laut Anlage EÜR des Jahres; die Erweiterung trägt ihn in vollen Euro ein |
+| Gewinn oder Verlust | laut Anlage EÜR oder steuerlichem Bilanzgewinn des Jahres, einschließlich gesonderter Übergangskorrektur im Wechseljahr; die Erweiterung trägt ihn in vollen Euro ein |
+
+Beim Bilanzwechsel zeigt Haben den enthaltenen Übergangsgewinn oder Übergangsverlust gesondert. Der Gewinn zählt vollständig im Wechseljahr; eine Verteilung auf zwei oder drei Jahre beantragst du in Mein ELSTER. Haben verteilt nichts automatisch.
 
 **In Mein ELSTER eintragen** gibt diese Werte der [Erweiterung](elster-mit-erweiterung.md#einkommensteuer), die sie auf deine Anlage S oder G setzt. Dafür braucht Haben Vor- und Nachname aus den [persönlichen Angaben](einrichtung.md#persönliche-angaben): Daran erkennt die Erweiterung, wessen Anlage offen ist. Gesperrt ist das Eintragen bis zum Ende des Jahres und solange Einkunftsart oder Name fehlen oder AfA, Privatnutzung oder Angaben zum Investitionsabzugsbetrag offen sind.
 
