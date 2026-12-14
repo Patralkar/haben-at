@@ -7,8 +7,11 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Thema | Datei | Issue |
 | --- | --- | --- |
 | Amtliches Kilometergeld nach Fahrtdatum und Fahrzeugart (Pkw, Motorrad, Fahrrad) ab 2025; Strecke in Tausendsteln Kilometer | `src/kilometergeld.ts`, Sätze in `src/kilometergeld-saetze.ts` | [haben-at#14](https://github.com/Speicherstadt/haben-at/issues/14) |
+| Anbieter für die Nahtstelle Kilometergeld in Haben (`KilometergeldAnbieter`, [Speicherstadt/haben#2359](https://github.com/Speicherstadt/haben/issues/2359)), noch nicht in `land.ts` eingebunden | `src/kilometergeld-anbieter.ts` | [haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46) |
 | Reguläre Steuersätze inländischer Eingangsbelege nach Leistungsdatum: 20, 10 und 13 % ab 2025, 4,9 % ab 1.7.2026, 0 % für Belege ohne Umsatzsteuer | `src/steuersaetze.ts` | [haben-at#36](https://github.com/Speicherstadt/haben-at/issues/36) |
+| Monat, in dem bei Sollbesteuerung die Umsatzsteuer gewöhnlicher inländischer Leistungen entsteht, mit Verschiebung bei später oder fehlender Rechnung (§ 19 Abs. 2 Z 1 lit. a UStG 1994) | `src/steuerentstehung.ts` | [haben-at#38](https://github.com/Speicherstadt/haben-at/issues/38) |
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
+| GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 
 Ein neues Jahr beim Kilometergeld: die dann geltende Fassung von § 10 RGV lesen, einen Stand in `KILOMETERGELD_STAENDE` ergänzen oder den letzten verlängern, und die Tests um das Jahr erweitern.
@@ -30,3 +33,39 @@ Nach [#32](https://github.com/Speicherstadt/haben-at/issues/32) ist die Jahres-A
 Bei ungültigen Eingaben liefert die Funktion `null`. Sie verlangt ein gültiges Datum im Format `JJJJ-MM-TT` ab Jahr 1 und sichere Ganzzahlen für Basis, Dauer und Jahr. Eine Nullbasis ergibt 0 Cent AfA und Restbuchwert und ist keine Aussage zur steuerlichen Berechtigung.
 
 Bei der späteren Einbindung sind reguläre AfA und GWG-Sofortabschreibung für dieselben Kosten getrennte Wege. GWG behandelt [#33](https://github.com/Speicherstadt/haben-at/issues/33), die Wahl und Prüfung der Nutzungsdauer [#34](https://github.com/Speicherstadt/haben-at/issues/34).
+
+## GWG-Sofortabschreibung
+
+Der Aufrufer stellt vorab fest, dass ein abnutzbares, vollständig betrieblich genutztes Anlagegut bei Einnahmen-Ausgaben-Rechnung im Kalenderwirtschaftsjahr vorliegt. `gwgSofortabschreibung(anlage)` berechnet für dieses Wirtschaftsgut die GWG-Zulässigkeit und den Sofortabzug.
+
+Der Aufrufer ordnet die wirtschaftliche Einheit und eine steuerlich schädliche entgeltliche Überlassung vor dem Aufruf fachlich ein. Pro Wirtschaftsgut oder wirtschaftlicher Einheit werden die fachlich ermittelten Nettokosten ohne Umsatzsteuer (`nettokosten`), die zugehörige Umsatzsteuer (`umsatzsteuer`) und der grundsätzlich abzugsfähige Vorsteuerbetrag (`abziehbareVorsteuer`) in ganzen Cent übergeben. Die Funktion berechnet die maßgeblichen Anschaffungs- oder Herstellungskosten (`kosten`) als Nettokosten zuzüglich Umsatzsteuer abzüglich abzugsfähiger Vorsteuer.
+
+Die Grenze beträgt seit 2023 einschließlich 1.000 Euro. Grundsätzlich abzugsfähige Vorsteuer gehört auch bei noch ausstehender Freigabe nicht zur Kostenbasis ([#37](https://github.com/Speicherstadt/haben-at/issues/37)). [§ 13 EStG](https://ris.bka.gv.at/eli/bgbl/1988/400/P13/NOR40241821) · [§ 124b Z 387 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=124b) · [§ 6 Z 11 EStG](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=6)
+
+Zur entgeltlichen Überlassung bestimmte Güter sind ausgeschlossen, soweit die Überlassung steuerlich schädlich ist. Bei ausgeübtem Wahlrecht fällt der Abzug bei E/A-Rechnung ins Zahlungsjahr, unabhängig von der Inbetriebnahme. [EStR Rz 3895–3897](https://findok.bmf.gv.at/findok/volltext?segmentId=82635c96-c216-41ce-a45c-ed88b4bcd843) · [USP/BMF](https://www.usp.gv.at/themen/steuern-finanzen/steuerliche-gewinnermittlung/weitere-informationen-zur-steuerlichen-gewinnermittlung/betriebseinnahmen-und-ausgaben/geringwertige-wirtschaftsgueter.html)
+
+`zahlung.art` beschreibt den Zahlungsstatus.
+
+- `offen`: vollständig unbezahlt, `datum: null`.
+- `einmalig`: vollständige Zahlung in einem Vorgang, auch vor der Anschaffung oder Herstellung. `datum` gibt den steuerlich maßgeblichen Geldabfluss im Format `JJJJ-MM-TT` an.
+- `teilzahlungen`: mehrere Zahlungen oder eine bereits erfolgte Teilzahlung mit offenem Rest, `datum: null`. Diese Fälle werden bei zulässigem, gewähltem Sofortabzug nicht berechnet.
+
+Bereits bei Leistung der Vorauszahlung muss ernsthaft mit dem betrieblichen Zusammenhang gerechnet werden können. Grund und Höhe der Zahlung müssen wirtschaftlich begründet sein. Für die Berechnung muss der Aufrufer das konkrete betriebliche Anlagegut und seine gesamten maßgeblichen Kosten kennen, die Zahlung eindeutig zuordnen und den tatsächlichen steuerlichen Geldabfluss bestimmen. Mit `sofortabschreibung` gibt er an, ob das Wahlrecht ausgeübt wurde. [EStR Rz 1473](https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5) · [EStR Rz 4623](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb) · [VwGH 22.01.1992, 91/13/0114 zum allgemeinen Abfluss von Vorauszahlungen](https://www.ris.bka.gv.at/Dokumente/Vwgh/JWT_1991130114_19920122X00/JWT_1991130114_19920122X00.html)
+
+Unzugeordnete Beträge und Beträge unter fortbestehender wirtschaftlicher Verfügungsmacht, etwa bloße Zahlungsreservierungen, gelten nicht als qualifizierte Einmalzahlungen. Bei Verwendung eines Guthabens beurteilt der Aufrufer den tatsächlichen steuerlichen Abfluss und die Zuordnung zum konkreten Anlagegut. Die Funktion wertet das Zahlungsmittel nicht selbst aus. [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) · [EStR Rz 4620–4621](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb)
+
+Eine vollständige Zahlung am 18. Dezember 2026 für eine Anschaffung am 8. Jänner 2027 wird dem Jahr 2026 zugeordnet. [EStR Rz 1473](https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5) · [EStR Rz 4623](https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb)
+
+Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte ergeben `null` als gesamte Rückgabe.
+
+| Fall | Rückgabewerte |
+| --- | --- |
+| Anschaffung, Herstellung oder bekannte vollständige Zahlung vor 2023 | `zulaessig: null`, `abzug: null` |
+| Grenze überschritten oder steuerlich ausschließende entgeltliche Überlassung | `zulaessig: false`, `abzug: 0` |
+| Grundsätzlich zulässig, Sofortabzug nicht gewählt oder Zahlung vollständig offen | `zulaessig: true`, `abzug: 0` |
+| Zulässig und gewählt, Zahlungsfall außerhalb des Berechnungsumfangs | `zulaessig: true`, `abzug: null`, `grund: "zahlung-nicht-unterstuetzt"` |
+| Zulässig und gewählt, unterstützte vollständige Zahlung | `zulaessig: true`, `abzug` in Cent. Bei positivem Abzugsbetrag enthält `abzugsjahr` das Zahlungsjahr. |
+
+Bei `abzug: 0` oder `abzug: null` ist `abzugsjahr: null`.
+
+Nicht enthalten sind gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis. Eine Buchung oder die Wahl des Abschreibungswegs ist nicht Teil dieser Funktion.
