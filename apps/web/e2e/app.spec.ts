@@ -1,3 +1,5 @@
+import { vorschauBilderMerken, vorschauSvg } from "./vorschau-svg.ts";
+import { betragFeld, kopfAktion, nachweisWaehlen, summen } from "./dauerbeleg.ts";
 import { waehleKategorie } from "./kategorie.ts";
 import { pruefsumme, type Sollbestand } from "@speicherstadt/gobd-kern/sperren";
 import AxeBuilder from "@axe-core/playwright";
@@ -45,6 +47,7 @@ let pageErrors: string[] = [];
 
 test.beforeAll(async ({ browser }) => {
   ({ page, pageErrors } = await durchlaufSeite(browser));
+  await vorschauBilderMerken(page);
 });
 
 test.afterAll(async () => {
@@ -127,11 +130,7 @@ test("Einrichtung: Konto, Firmendaten und Rechnungsnummer", async () => {
   // Die Vorschau im Editor übernimmt Akzentfarbe und Grautöne (#222): Text #191F27 statt des grünlichen #16211C
   await go("/rechnungen/neu");
   const vorschau = page.getByLabel("Vorschau der Rechnung");
-  const blatt = () =>
-    vorschau
-      .locator(".sheet-page img")
-      .first()
-      .evaluate(async (img: HTMLImageElement) => (await fetch(img.src)).text());
+  const blatt = () => vorschauSvg(vorschau.locator(".sheet-page img").first());
   await expect.poll(blatt).toContain('fill="#191f27"');
   await go("/einstellungen?bereich=gestaltung");
   await akzent.getByRole("button", { name: "Auf Standard zurücksetzen" }).click();
@@ -1245,21 +1244,34 @@ test("Dauerbeleg: Miete mit Vertrag anlegen, Beleg zu prüfen, im Bankabgleich b
   await warteAufSeite(page);
   await page.getByLabel("Bezeichnung").fill("Büromiete Hafenstraße");
   await page.getByLabel("Lieferant", { exact: true }).fill("Hafen Immobilien GmbH");
-  await page.getByLabel("Vertrags- oder Kundennummer (optional)", { exact: true }).fill("MV-2026-17");
+  // Kategorie vor der Vertragsnummer: Die Liste der Lieferanten schließt mit dem nächsten Feld
   // Eigene Kategorie für Miete (#312): DATEV 4210 bzw. 6310
-  await waehleKategorie(page.getByLabel("Kategorie", { exact: true }), "miete");
+  await waehleKategorie(page.getByRole("combobox", { name: "Kategorie Position 1" }), "miete");
   await page.getByLabel("Erster Beleg am").fill(termin);
   await page.getByLabel("Fällig Tage nach dem Termin").fill("3");
+  // Die Seitenspalte nennt die folgenden Termine; ein vertipptes Ende lässt sie weg, statt nach dem vorigen Ende zu rechnen
+  const danach = page.getByText(/^Danach am /);
+  await expect(danach).toBeVisible();
+  const ende = page.getByLabel("Endet nach dem (optional)");
+  await ende.fill("31.02.2099");
+  await ende.blur();
+  await expect(danach).toBeHidden();
+  await ende.fill("");
+  await ende.blur();
+  await expect(danach).toBeVisible();
   await page
     .locator("input[type=file]")
     .setInputFiles([{ name: "mietvertrag.pdf", mimeType: "application/pdf", buffer: Buffer.from(textPdf(["Mietvertrag Hafenstrasse 5"])) }]);
   // Ohne Steuerausweis gibt es keine Vorsteuer; der Vertrag weist sie hier aus (Option nach § 9 UStG)
-  await expect(page.getByText(/Vorsteuer nur mit einem Dokument/)).toBeVisible();
-  await page.getByLabel("Steuersatz 1").selectOption("1900");
-  await page.getByLabel(/^Weist die Umsatzsteuer gesondert aus/).check();
-  await page.getByLabel("Netto 1").fill("500,00");
-  await expect(page.getByLabel("Umsatzsteuer 1")).toHaveValue("95,00");
-  await expect(page.getByText("Je Termin: 500,00 € netto + 95,00 € Umsatzsteuer = 595,00 €")).toBeVisible();
+  await expect(page.getByText(/Ohne Steuerausweis ziehst du keine Vorsteuer ab/)).toBeVisible();
+  // Der Steuerausweis setzt den Satz auf 19 %; ohne ihn steht er fest auf 0 %
+  await nachweisWaehlen(page, "Gesondert ausgewiesen");
+  await expect(page.getByRole("combobox", { name: "Steuersatz Position 1", exact: true })).toHaveText("19 %");
+  await betragFeld(page, "Netto", 1).fill("500,00");
+  await expect(betragFeld(page, "Umsatzsteuer", 1)).toHaveValue("95,00");
+  await expect(summen(page)).toContainText(/Gesamt je Beleg\s*595,00\s€/);
+  // Die Vertragsnummer steht offen in den Vorlagedaten, sie ist bei der Miete der Normalfall (#355)
+  await page.getByLabel("Vertrags- oder Kundennummer (optional)", { exact: true }).fill("MV-2026-17");
   await page.getByRole("button", { name: "Dauerbeleg anlegen" }).click();
   await page.waitForURL(/\/dauerbelege\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { name: "Büromiete Hafenstraße" })).toBeVisible();
@@ -1324,9 +1336,9 @@ test("Dauerbeleg: Miete mit Vertrag anlegen, Beleg zu prüfen, im Bankabgleich b
   await page.getByRole("link", { name: "Büromiete Hafenstraße" }).click();
   await page.waitForURL(/\/dauerbelege\/[0-9a-f-]{36}$/);
   await warteAufSeite(page);
-  await page.getByRole("button", { name: "Pausieren" }).click();
+  await kopfAktion(page, "Pausieren");
   await expect(page.getByText(/Pausiert: Bis zum Fortsetzen/)).toBeVisible();
-  await page.getByRole("button", { name: "Fortsetzen" }).click();
+  await kopfAktion(page, "Fortsetzen");
   await expect(page.getByText(/Aktiv: Haben legt zu jedem Termin/)).toBeVisible();
 });
 
@@ -1614,21 +1626,22 @@ test("sevDesk-Gutschrift auf Buchungskonto: Widerspruch zum Kontostamm bietet nu
   }
 });
 
-test("Suchmaschinen: Seiten und API tragen noindex im Antwortkopf, die Seite auch im Seitenkopf (#2559)", async ({ playwright, baseURL }) => {
+test("Suchmaschinen: Seiten und API tragen noindex im Antwortkopf, die Seite auch im Seitenkopf (#2559)", async ({ browser, baseURL }) => {
   // Ein Kontext ohne Anmeldung: so sieht ein Crawler die Instanz
-  const anonym = await playwright.request.newContext({ baseURL: baseURL! });
+  const anonym = await browser.newContext({ baseURL, javaScriptEnabled: false });
   try {
     for (const pfad of ["/login", "/setup", "/api/health", "/gibt-es-nicht", "/favicon.svg", "/manifest.webmanifest"]) {
-      const antwort = await anonym.get(pfad, { maxRedirects: 0 });
+      const antwort = await anonym.request.get(pfad, { maxRedirects: 0 });
       expect(antwort.headers()["x-robots-tag"], pfad).toBe("noindex, nofollow");
     }
-    const login = await anonym.get("/login");
-    expect(await login.text()).toMatch(/<meta name="robots" content="noindex"\s*\/?>/);
+    const seite = await anonym.newPage();
+    const login = await seite.goto("/login");
+    await expect(seite.locator('head meta[name="robots"]')).toHaveAttribute("content", "noindex");
     // Die Caches der Antworten bleiben, wie sie sind
-    expect((await anonym.get("/login")).headers()["cache-control"]).toBe("private, no-store");
-    expect((await anonym.get("/favicon.svg")).headers()["cache-control"]).toBe("no-cache");
+    expect(login?.headers()["cache-control"]).toBe("private, no-store");
+    expect((await anonym.request.get("/favicon.svg")).headers()["cache-control"]).toBe("no-cache");
   } finally {
-    await anonym.dispose();
+    await anonym.close();
   }
 });
 

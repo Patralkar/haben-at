@@ -1,8 +1,9 @@
-import { formatQuantity, ITEM_NUMBER_MAX, LINE_DESCRIPTION_MAX, LINE_DETAIL_MAX, parseQuantity, UNITS } from "@haben/core";
-import { ArticleCombobox, type ArticleOption } from "../../../components/ArticleCombobox.tsx";
-import { Field } from "../../../components/Field.tsx";
-import { FormattedTextarea } from "../../../components/FormattedTextarea.tsx";
-import { Icon } from "../../../components/Icon.tsx";
+import { formatQuantity, LINE_DESCRIPTION_MAX, parseQuantity } from "@haben/core";
+import type { ArticleOption } from "../../../components/ArticleCombobox.tsx";
+import { LineDetailField } from "../../../components/LineDescription.tsx";
+import { AddLineButton, ItemNumberField, LineNameField, QuantityUnitField } from "../../../components/LineFields.tsx";
+import { bezeichnungFehler, mengeFehler } from "../../../lib/editor-lines.ts";
+import { LineHeader, RemoveButton } from "../../../components/LineHeader.tsx";
 
 /*
  * Positionen des freien Lieferscheins (#390): Bezeichnung frei oder aus den Artikeln, Menge, Einheit, Artikelnummer und
@@ -16,23 +17,42 @@ export interface FreieZeile {
   itemNumber: string;
   quantity: string;
   unit: string;
+  /** Gliederung aus der Rechnung, hier nicht änderbar und beim Speichern unverändert */
+  heading: string;
+  subtotalAfter: boolean;
 }
 
-export const freieZeile = (line?: { description?: string; detail?: string; itemNumber?: string; quantity: number; unit?: string }): FreieZeile => ({
+export const freieZeile = (line?: {
+  description?: string;
+  detail?: string;
+  itemNumber?: string;
+  quantity: number;
+  unit?: string;
+  heading?: string;
+  subtotalAfter?: boolean;
+}): FreieZeile => ({
   key: crypto.randomUUID(),
   description: line?.description ?? "",
   detail: line?.detail ?? "",
   itemNumber: line?.itemNumber ?? "",
   quantity: formatQuantity(line?.quantity ?? 1_000),
   unit: line?.unit || "Stk.",
+  heading: line?.heading ?? "",
+  subtotalAfter: line?.subtotalAfter ?? false,
 });
 
-/** Fehler je Position wie der Server sie prüft: Bezeichnung und eine Menge als Zahl */
+/** Höchstens so viele Positionen nimmt der Server an (freeDeliveryNoteDraftSchema) */
+const MAX_POSITIONEN = 500;
+
+/**
+ * Fehler je Position mit den Prüfungen des Rechnungseditors: Bezeichnung und eine Menge über 0; eine Position ohne Menge
+ * stünde nicht auf dem Lieferschein
+ */
 export function freieZeilenFehler(lines: FreieZeile[]) {
   return Object.fromEntries(
     lines.flatMap((line, i) => [
-      [`b${i}`, line.description.trim() ? null : "Trag ein, was geliefert wird."],
-      [`m${i}`, parseQuantity(line.quantity) === null ? "Menge als Zahl, etwa 2 oder 0,5." : null],
+      [`b${i}`, bezeichnungFehler(line.description)],
+      [`m${i}`, mengeFehler(line.quantity)],
     ]),
   ) as Record<`b${number}` | `m${number}`, string | null>;
 }
@@ -45,109 +65,97 @@ export const freieZeilenInput = (lines: FreieZeile[]) =>
     itemNumber: line.itemNumber.trim(),
     quantity: parseQuantity(line.quantity) ?? 0,
     unit: line.unit,
+    ...(line.heading ? { heading: line.heading } : {}),
+    ...(line.subtotalAfter ? { subtotalAfter: true } : {}),
   }));
 
-const einheiten = (units: readonly string[], aktuell: string) => [...new Set([...Object.keys(UNITS), ...units, aktuell])];
-
-export function FreiePositionen({
-  lines,
-  setLines,
-  units,
-  articles,
-  error,
-}: {
+type Props = {
   lines: FreieZeile[];
   setLines: (update: (prev: FreieZeile[]) => FreieZeile[]) => void;
   units: readonly string[];
   articles: ArticleOption[];
   error: (key: `b${number}` | `m${number}`) => string | undefined;
-}) {
-  const update = (key: string, patch: Partial<FreieZeile>) => setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
-  const ausArtikel = (key: string, a: ArticleOption) =>
-    update(key, { description: a.description, detail: a.detail, itemNumber: a.number, unit: a.unit || "Stk." });
+};
+
+/**
+ * Positionen wie im Rechnungseditor, ohne Preise (DESIGN.md, Karte „Positionen“): Linie mit Nummer vorn und Mülleimer am
+ * Ende, an der einzigen Position keiner. Die Anordnung der Felder bleibt einfach, bis beide Lieferschein-Entwürfe auf die
+ * Bausteine des Rechnungseditors umziehen (#355)
+ */
+export function FreiePositionen(props: Props) {
+  const { lines, setLines } = props;
+  const voll = lines.length >= MAX_POSITIONEN;
   return (
     <section className="stack" aria-labelledby="freie-positionen">
       <h2 id="freie-positionen" style={{ margin: 0 }}>
         Positionen
       </h2>
-      {lines.length === 0 && (
-        <p className="small muted" style={{ margin: 0 }}>
-          Noch keine Position. Trag ein, was du lieferst, frei oder aus den Artikeln.
-        </p>
-      )}
-      {lines.map((line, i) => (
-        <fieldset key={line.key} className="fieldset-plain">
-          <legend>Position {i + 1}</legend>
-          <div className="form-grid">
-            <Field label="Bezeichnung" error={error(`b${i}`)} style={{ gridColumn: "1 / -1" }}>
-              {(control) => (
-                <ArticleCombobox
-                  id={control.id}
-                  placeholder="etwa Messgerät (Leihgerät)"
-                  value={line.description}
-                  articles={articles}
-                  invalid={control["aria-invalid"] === true}
-                  describedBy={control["aria-describedby"]}
-                  onInput={(description) => update(line.key, { description: description.slice(0, LINE_DESCRIPTION_MAX) })}
-                  onPick={(a) => ausArtikel(line.key, a)}
-                />
-              )}
-            </Field>
-            <div className="form-row cols-3" style={{ gridColumn: "1 / -1" }}>
-              <Field label="Menge" error={error(`m${i}`)}>
-                {(control) => <input {...control} inputMode="decimal" value={line.quantity} onChange={(e) => update(line.key, { quantity: e.target.value })} />}
-              </Field>
-              <Field label="Einheit">
-                {(control) => (
-                  <select {...control} value={line.unit} onChange={(e) => update(line.key, { unit: e.target.value })}>
-                    {einheiten(units, line.unit).map((unit) => (
-                      <option key={unit}>{unit}</option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              <Field label="Artikelnr. (optional)">
-                {(control) => (
-                  <input
-                    {...control}
-                    maxLength={ITEM_NUMBER_MAX}
-                    autoComplete="off"
-                    value={line.itemNumber}
-                    onChange={(e) => update(line.key, { itemNumber: e.target.value })}
-                  />
-                )}
-              </Field>
-            </div>
-            <Field label="Beschreibung (optional)" hint="etwa Seriennummer oder Rückgabe bis …" style={{ gridColumn: "1 / -1" }}>
-              {(control) => (
-                <FormattedTextarea
-                  {...control}
-                  className="line-detail"
-                  rows={Math.min(6, Math.max(2, line.detail.split("\n").length))}
-                  maxLength={LINE_DETAIL_MAX}
-                  value={line.detail}
-                  onChange={(e) => update(line.key, { detail: e.target.value })}
-                />
-              )}
-            </Field>
-            <div className="actions" style={{ gridColumn: "1 / -1" }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm btn-danger"
-                aria-label={`Position ${i + 1} entfernen`}
-                onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-              >
-                <Icon name="trash" size={16} /> Entfernen
-              </button>
-            </div>
-          </div>
-        </fieldset>
-      ))}
-      <div className="actions">
-        <button type="button" className="btn btn-dashed" onClick={() => setLines((prev) => [...prev, freieZeile()])}>
-          <Icon name="plus" size={16} /> Position hinzufügen
-        </button>
+      <div className="positionen delivery-lines">
+        {lines.map((line, i) => (
+          <FreiePosition key={line.key} {...props} line={line} index={i} />
+        ))}
       </div>
+      {voll ? (
+        <p className="small muted" style={{ margin: 0 }}>
+          Höchstens {MAX_POSITIONEN} Positionen.
+        </p>
+      ) : (
+        <div className="actions">
+          <AddLineButton id="freie-position-neu" onClick={() => setLines((prev) => [...prev, freieZeile()])} />
+        </div>
+      )}
     </section>
+  );
+}
+
+function FreiePosition({ line, index, lines, setLines, units, articles, error }: Props & { line: FreieZeile; index: number }) {
+  const nummer = String(index + 1);
+  const update = (patch: Partial<FreieZeile>) => setLines((prev) => prev.map((l) => (l.key === line.key ? { ...l, ...patch } : l)));
+  return (
+    <div className="position-row stack" data-line-key={line.key}>
+      <LineHeader
+        griff={null}
+        nummer={nummer}
+        pos
+        aktionen={
+          lines.length > 1 && (
+            <div className="line-actions">
+              <RemoveButton
+                name={`Position ${nummer} entfernen`}
+                tip="Position entfernen"
+                onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                // Bleibt nur eine Position, hat sie keinen Mülleimer mehr; dann nimmt „Position hinzufügen“ den Fokus
+                danach={lines.length === 2 ? () => document.getElementById("freie-position-neu") : undefined}
+              />
+            </div>
+          )
+        }
+      />
+      <div className="form-grid">
+        <LineNameField
+          lineNumber={nummer}
+          value={line.description}
+          error={error(`b${index}`)}
+          articles={articles}
+          placeholder="etwa Messgerät (Leihgerät)"
+          style={{ gridColumn: "1 / -1" }}
+          onInput={(description) => update({ description: description.slice(0, LINE_DESCRIPTION_MAX) })}
+          onPick={(a) => update({ description: a.description, detail: a.detail, itemNumber: a.number, unit: a.unit || "Stk." })}
+        />
+        <QuantityUnitField
+          lineNumber={nummer}
+          quantity={line.quantity}
+          unit={line.unit}
+          units={units}
+          error={error(`m${index}`)}
+          onQuantity={(quantity) => update({ quantity })}
+          onUnit={(unit) => update({ unit })}
+        />
+        <ItemNumberField lineNumber={nummer} value={line.itemNumber} onChange={(itemNumber) => update({ itemNumber })} />
+        <div className="line-unter-name" style={{ gridColumn: "1 / -1" }}>
+          <LineDetailField lineNumber={nummer} value={line.detail} onChange={(detail) => update({ detail })} />
+        </div>
+      </div>
+    </div>
   );
 }

@@ -85,7 +85,7 @@ describe.skipIf(!testDatabaseUrl)("REST-API für Lieferscheine (Postgres)", () =
       deliveryAddress: null,
       contactId: null,
       recipient: { name: "Lieferung Gamma", strasse: "Prüfweg 3", plz: "00003", ort: "Testort", land: "DE" },
-      lines: [{ description: "Leihgerät", quantity: 1_000, unit: "Stk." }],
+      lines: [{ description: "Leihgerät", quantity: 1_000, unit: "Stk.", detail: "Seriennummer 4711" }],
     });
     const entwurf = await call("GET", `/lieferscheine/${id}`, undefined, reader);
     expect(entwurf.status).toBe(200);
@@ -94,7 +94,7 @@ describe.skipIf(!testDatabaseUrl)("REST-API für Lieferscheine (Postgres)", () =
       orderConfirmationId: null,
       orderConfirmationNumber: null,
       customer: "Lieferung Gamma",
-      lines: [{ position: 1, description: "Leihgerät", unit: "Stk.", quantity: 1_000 }],
+      lines: [{ position: 1, description: "Leihgerät", unit: "Stk.", quantity: 1_000, detail: "Seriennummer 4711" }],
       warnings: [],
     });
     await rechnungen.finalizeDeliveryNote(actor, id);
@@ -103,7 +103,28 @@ describe.skipIf(!testDatabaseUrl)("REST-API für Lieferscheine (Postgres)", () =
       number: "LS-2026-001",
       orderConfirmationId: null,
       customer: "Lieferung Gamma",
+      lines: [{ position: 1, detail: "Seriennummer 4711" }],
     });
+  });
+
+  it("Lieferschein aus der Rechnung (#390): invoiceId und invoiceNumber, Bestätigung null", async () => {
+    const { kleinunternehmerStand } = await import("../auswertungen/test-umsatz-stand.ts");
+    const draft = await rechnungen.createDraft(actor, {
+      contactId,
+      issueDate: "2026-10-02",
+      serviceFrom: "2026-10-02",
+      serviceTo: null,
+      paymentTermDays: 14,
+      format: "zugferd",
+      note: "",
+      lines: [{ description: "Bausatz Alpha", quantity: 2_000, unit: "Stk.", unitPrice: 2500, taxRate: 1900 }],
+    });
+    const invoice = await rechnungen.finalizeInvoice(actor, draft.id, kleinunternehmerStand);
+    const { id } = await rechnungen.createInvoiceDeliveryNoteDraft(actor, invoice.id, "2026-10-05");
+    const erwartet = { orderConfirmationId: null, orderConfirmationNumber: null, invoiceId: invoice.id, invoiceNumber: invoice.number };
+    expect(await (await call("GET", `/lieferscheine/${id}`, undefined, reader)).json()).toMatchObject({ status: "draft", ...erwartet });
+    await rechnungen.finalizeDeliveryNote(actor, id);
+    expect(await (await call("GET", `/lieferscheine/${id}`, undefined, reader)).json()).toMatchObject({ status: "final", ...erwartet });
   });
 
   it("ändert einen freien Entwurf nicht (422) und löscht ihn wie jeden anderen (#390)", async () => {
@@ -141,8 +162,32 @@ describe.skipIf(!testDatabaseUrl)("REST-API für Lieferscheine (Postgres)", () =
     });
 
     expect((await stand(ab.id)).lines).toEqual([
-      { position: 1, description: "Bausatz Alpha", itemNumber: "", unit: "Stk.", net: 50_000, confirmed: 20_000, delivered: 0, inDrafts: 20_000, open: 20_000 },
-      { position: 2, description: "Handbuch", itemNumber: "", unit: "Stk.", net: 500, confirmed: 1_000, delivered: 0, inDrafts: 0, open: 1_000 },
+      {
+        position: 1,
+        description: "Bausatz Alpha",
+        itemNumber: "",
+        unit: "Stk.",
+        net: 50_000,
+        confirmed: 20_000,
+        delivered: 0,
+        inDrafts: 20_000,
+        open: 20_000,
+        invoiced: 0,
+        invoicedInDrafts: 0,
+      },
+      {
+        position: 2,
+        description: "Handbuch",
+        itemNumber: "",
+        unit: "Stk.",
+        net: 500,
+        confirmed: 1_000,
+        delivered: 0,
+        inDrafts: 0,
+        open: 1_000,
+        invoiced: 0,
+        invoicedInDrafts: 0,
+      },
     ]);
     await rechnungen.finalizeDeliveryNote(actor, a.id);
     await rechnungen.finalizeDeliveryNote(actor, b.id);
@@ -316,7 +361,8 @@ describe.skipIf(!testDatabaseUrl)("REST-API für Lieferscheine (Postgres)", () =
   });
 
   it("references.invoices nennt alle Rechnungen zum Angebot, auch Abschläge und Entwürfe, ohne stornierte", async () => {
-    const { createQuoteDraft, finalizeQuote, setQuoteDecision, quoteToInvoice } = await import("../rechnungen/quotes.ts");
+    const { finalizeQuote, quoteToInvoice } = await import("../rechnungen/quotes.ts");
+    const { createQuoteDraft, setQuoteDecision } = await import("../rechnungen/index.ts");
     const { kleinunternehmerStand } = await import("../auswertungen/test-umsatz-stand.ts");
     const quote = await finalizeQuote(
       actor,
