@@ -9,6 +9,7 @@ import {
   treatmentIssues,
   type TaxTreatment,
 } from "@haben/core";
+import { land } from "../../../lib/land.ts";
 import { readEInvoice, type IncomingInvoice } from "@haben/dokumente";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -120,6 +121,7 @@ async function assertAdoptable(
       input.taxTreatment,
       input.taxDetails,
       company.kleinunternehmer,
+      land.inland,
       await kleinunternehmerAmLeistungstag(
         company,
         input.taxTreatment,
@@ -127,20 +129,24 @@ async function assertAdoptable(
         tx,
       ),
     ),
-    ...treatmentIssues(input.taxTreatment, {
-      rates: totals.taxes.map((t) => t.rate),
-      sellerUstId: company.ustId,
-      buyerUstId: contact.ustId,
-      buyerCountry: contact.land,
-      buyerPostalCode: contact.plz,
-      foreignPlace: input.taxDetails?.foreignPlace,
-      exemptionReason: input.exemptionReason,
-    }),
+    ...treatmentIssues(
+      input.taxTreatment,
+      {
+        rates: totals.taxes.map((t) => t.rate),
+        sellerUstId: company.ustId,
+        buyerUstId: contact.ustId,
+        buyerCountry: contact.land,
+        buyerPostalCode: contact.plz,
+        foreignPlace: input.taxDetails?.foreignPlace,
+        exemptionReason: input.exemptionReason,
+      },
+      land.inland,
+    ),
   ];
   if (issues.length > 0) throw new InvoiceError(`Noch nicht bereit: ${issues.join(", ")}.`);
   await pruefeUmsatzgrenze(
     tx,
-    { kind: "rechnung", issueDate: input.issueDate, taxTreatment: input.taxTreatment },
+    { kind: "rechnung", issueDate: input.issueDate, taxTreatment: input.taxTreatment, taxDetails: input.taxDetails },
     totals.net,
     company,
     umsatzStand,
@@ -251,6 +257,8 @@ export interface ForeignInvoiceProposal extends FremdReferenzen {
   serviceTo: string | null;
   taxTreatment: TaxTreatment;
   taxes: { rate: number; net: number; tax: number }[];
+  /** Verkauf aus dem Anlagevermögen (#2873); eine E-Rechnung kennt das Kennzeichen nicht, nur die Angaben der REST-API */
+  assetDisposal: boolean;
   /** Kunde in Haben, wenn USt-IdNr. oder Name der Rechnung zu genau einem Kontakt passen */
   contactId: string | null;
   buyerName: string | null;
@@ -297,6 +305,7 @@ async function proposalOfFile(read: ForeignRead): Promise<ForeignInvoiceProposal
     serviceTo: null,
     taxTreatment: "regulaer",
     taxes: [],
+    assetDisposal: false,
     contactId: null,
     buyerName: null,
     warnings: [],
@@ -338,6 +347,7 @@ async function proposalOfFile(read: ForeignRead): Promise<ForeignInvoiceProposal
     serviceTo: invoice.serviceTo ?? null,
     taxTreatment: await proposedTreatment(invoice, company.kleinunternehmer),
     taxes,
+    assetDisposal: false,
     contactId: matches.length === 1 ? matches[0]!.id : null,
     buyerName,
     warnings,
