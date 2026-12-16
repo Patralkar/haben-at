@@ -3,6 +3,7 @@ export { type GwgAnlage, type GwgErgebnis, type GwgZahlung, gwgSofortabschreibun
 export { type Kilometersatz, istFahrzeugAT, istKalenderdatum, kilometergeld, kilometersatz } from "./kilometergeld.ts";
 export { kilometergeldAT } from "./kilometergeld-anbieter.ts";
 export { FAHRZEUG_AT_LABEL, FAHRZEUGE_AT, type FahrzeugAT, KILOMETERGELD_STAENDE, type KilometergeldStand } from "./kilometergeld-saetze.ts";
+export { LANDESVORGABEN_AT } from "./laendervorgaben.ts";
 export {
   type FahrzeugeinordnungAT,
   type FehlendeAngabeAT,
