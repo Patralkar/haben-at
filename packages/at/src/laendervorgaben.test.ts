@@ -26,9 +26,9 @@ describe("Österreichische Ländervorgaben", () => {
       expect(LANDESVORGABEN_AT.eigeneUstId.fehler(uid)).toBeNull();
     });
 
-    it("erkennt eine falsche Prüfziffer bei gültigem Format", () => {
-      expect(LANDESVORGABEN_AT.eigeneUstId.muster.test("ATU10223007")).toBe(true);
-      expect(LANDESVORGABEN_AT.eigeneUstId.fehler("ATU10223007")).toContain("Prüfziffer");
+    it.each(["ATU10223007", "ATU60000001"])("erkennt die falsche Prüfziffer bei %s", (uid) => {
+      expect(LANDESVORGABEN_AT.eigeneUstId.muster.test(uid)).toBe(true);
+      expect(LANDESVORGABEN_AT.eigeneUstId.fehler(uid)).toContain("Prüfziffer");
     });
 
     it.each(["atu10223006", " ATU 1022\t3006 ", "at.u-1022/3006"])("normalisiert %j", (uid) => {

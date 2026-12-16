@@ -31,9 +31,9 @@ Eine Änderung von § 12 Abs. 1 Z 1 oder § 17 Abs. 1 UStG 1994: die neue Fassun
 
 Die Firmenanschrift und die abweichende Postanschrift verwenden dasselbe PLZ-Muster. Es akzeptiert vier Ziffern wie `1010` und `8241` sowie einen leeren Wert. Das Muster prüft nur die Schreibweise. Kontaktanschriften verwenden ihre eigene länderabhängige Validierung. [UPU, Austria, „Postcode type and position“](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/autEn.pdf)
 
-Die eigene UID besteht aus `ATU` und acht Ziffern. `formatieren` verwendet die Normalisierung aus Haben. Sie schreibt Großbuchstaben und entfernt Leerraum, Punkte, Binde- und Schrägstriche. Die Eingabe ` atu 1022 3006 ` ergibt `ATU10223006`. Das Präfix muss eingegeben werden. `fehler` akzeptiert leere Werte und prüft bei einer UID zusätzlich die letzte Ziffer. [BMF, UID-Konstruktionsregeln, November 2020, Abschnitt AT](https://www.bmf.gv.at/dam/jcr:d6794f8f-d321-43df-9840-1a841f9bf5dc/BMF_UID_Konstruktionsregeln_Stand_November%202020.pdf#page=1)
+Bei der eigenen UID prüft `muster` das kanonische Format `ATU` gefolgt von acht Ziffern. `formatieren` und `fehler(eingabe)` verwenden die Normalisierung aus Haben. Sie schreibt Großbuchstaben und entfernt Leerraum, Punkte, Binde- und Schrägstriche. Aus ` atu 1022 3006 ` wird so `ATU10223006`.
 
-Die ersten sieben Ziffern werden abwechselnd mit 1 und 2 multipliziert. Die Prüfziffer ergänzt die Summe der Quersummen dieser Produkte plus 4 auf ein Vielfaches von 10. Bei `ATU10223006` ist diese Summe 14 und die Prüfziffer 6. `ATU10223007` scheitert an der Prüfziffer. Das Ergebnis gibt Auskunft über Format und Prüfziffer. Die Vergabe und aktuelle Gültigkeit einer UID werden dabei nicht abgefragt.
+`fehler(eingabe)` liefert `null`, wenn der normalisierte Wert leer ist oder Format und Prüfziffer stimmen. Bei einem Format- oder Prüfzifferfehler liefert die Funktion einen Meldungstext. Die Prüfung gibt keine Auskunft über Vergabe oder aktuelle Gültigkeit. [BMF, UID-Konstruktionsregeln, November 2020, Abschnitt AT](https://www.bmf.gv.at/dam/jcr:d6794f8f-d321-43df-9840-1a841f9bf5dc/BMF_UID_Konstruktionsregeln_Stand_November%202020.pdf#page=1)
 
 ## Lineare Jahres-AfA
 
