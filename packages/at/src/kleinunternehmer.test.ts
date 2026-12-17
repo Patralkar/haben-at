@@ -45,14 +45,14 @@ describe("Umsatzgrenzen in Cent (§ 6 Abs. 1 Z 27 UStG, RIS NOR40265466, NOR4026
     });
   });
 
-  it("A06: Ein Cent über der Toleranzgrenze liefert keine bestätigte Befreiung", () => {
+  it("A06: Ein Cent über der Toleranzgrenze beendet die Befreiung für den ganzen auslösenden Umsatz", () => {
     expect(pruefe(zweiUmsaetze(6_050_000, 1))).toMatchObject({
       status: "ausgewertet",
       jahresumsatz: 6_050_001,
       restBisToleranzgrenze: 0,
       umsaetze: [
         { id: "vorher", status: toleranz },
-        { id: "danach", status: "klaerungsbedarf", grund: "toleranzgrenze-ueberschritten" },
+        { id: "danach", status: keineBefreiung },
       ],
     });
   });
@@ -73,22 +73,22 @@ describe("Zeitliche Abfolge (USP zur Kleinunternehmerregelung, UStR Rz 995–996
     });
   });
 
-  it("B02: 60.000 € plus 2.000 €, Behandlung der gesamten auslösenden Leistung offen", () => {
+  it("B02: 60.000 € plus 2.000 €, die gesamte auslösende Leistung verliert die KU-Befreiung", () => {
     expect(pruefe(zweiUmsaetze(6_000_000, 200_000))).toMatchObject({
       jahresumsatz: 6_200_000,
-      umsaetze: [{ status: toleranz }, { id: "danach", status: "klaerungsbedarf", grund: "toleranzgrenze-ueberschritten" }],
+      umsaetze: [{ status: toleranz }, { id: "danach", status: keineBefreiung }],
     });
   });
 
   it("B03: spätere Umsätze nach der Überschreitung verlieren die KU-Befreiung", () => {
     expect(pruefe([...zweiUmsaetze(6_000_000, 200_000), umsatz("spaeter", 1, "2026-04-01")])).toMatchObject({
-      umsaetze: [{ status: toleranz }, { status: "klaerungsbedarf" }, { id: "spaeter", status: keineBefreiung }],
+      umsaetze: [{ status: toleranz }, { status: keineBefreiung }, { id: "spaeter", status: keineBefreiung }],
     });
   });
 
   it("B04: spätere Überschreitung ändert frühere Befreiung nicht", () => {
     expect(pruefe(zweiUmsaetze(5_400_000, 700_000))).toMatchObject({
-      umsaetze: [{ id: "vorher", status: befreit }, { status: "klaerungsbedarf" }],
+      umsaetze: [{ id: "vorher", status: befreit }, { status: keineBefreiung }],
     });
   });
 
@@ -308,13 +308,19 @@ describe("Validierung und Umfang", () => {
       umsaetze: [
         { id: "vorher", status: toleranz },
         { id: "a", status: toleranz },
-        { id: "b", status: "klaerungsbedarf" },
+        { id: "b", status: keineBefreiung },
       ],
     });
   });
 
-  it("meldet Klärungsbedarf, wenn bei zwei großen Umsätzen offen ist, welcher die Grenze auslöst", () => {
-    expect(pruefe([umsatz("a", 6_050_001), umsatz("b", 6_050_001)])).toMatchObject({ status: "klaerungsbedarf", grund: "reihenfolge" });
+  it("entscheidet bei zwei großen Umsätzen auch ohne bekannte Reihenfolge", () => {
+    expect(pruefe([umsatz("a", 6_050_001), umsatz("b", 6_050_001)])).toMatchObject({
+      status: "ausgewertet",
+      umsaetze: [
+        { id: "a", status: keineBefreiung },
+        { id: "b", status: keineBefreiung },
+      ],
+    });
   });
 
   it("weist widersprüchliche Reihenfolgeangaben zurück", () => {
@@ -337,6 +343,139 @@ describe("Validierung und Umfang", () => {
     expect(pruefe([], { voraussetzungen: "abweichender-ust-veranlagungszeitraum" })).toEqual({
       status: "ausserhalb-umfang",
       grund: "abweichender-ust-veranlagungszeitraum",
+    });
+  });
+});
+
+describe("F02: teilweise bekannte Tagesreihenfolge", () => {
+  it.each(["ABC", "CBA"])("berücksichtigt den bestätigten Vorrang von A vor B bei Eingabe %s", (folge) => {
+    const tag = {
+      A: umsatz("A", 20_000, undefined, 1),
+      B: umsatz("B", 100, undefined, 2),
+      C: umsatz("C", 20_000),
+    };
+    const reihenfolge = [...folge] as (keyof typeof tag)[];
+    expect(pruefe([umsatz("vorher", 5_490_000, "2026-01-01"), ...reihenfolge.map((id) => tag[id])])).toMatchObject({
+      status: "ausgewertet",
+      jahresumsatz: 5_530_100,
+      umsaetze: [
+        { id: "vorher", status: befreit },
+        { id: "A", status: toleranz },
+        { id: "B", status: toleranz },
+        { id: "C", status: toleranz },
+      ],
+    });
+  });
+
+  it.each([5_499_999, 6_049_999])("meldet eine mehrdeutige Grenzüberschreitung bei %i Cent vor dem Tag", (betrag) => {
+    expect(pruefe([umsatz("vorher", betrag, "2026-01-01"), umsatz("C", 1), umsatz("B", 0, undefined, 2), umsatz("A", 1, undefined, 1)])).toEqual({
+      status: "klaerungsbedarf",
+      grund: "reihenfolge",
+    });
+  });
+
+  it("bestimmte Status bleiben bei unbekannt eingeordneten Nullbeträgen erhalten", () => {
+    expect(
+      pruefe([umsatz("vorher", 5_500_001, "2026-01-01"), umsatz("C", 0), umsatz("B", 0, undefined, 2), umsatz("A", 0, undefined, 1), umsatz("D", 0)]),
+    ).toMatchObject({
+      status: "ausgewertet",
+      umsaetze: ["vorher", "A", "B", "C", "D"].map((id) => ({ id, status: toleranz })),
+    });
+  });
+
+  it("meldet Klärungsbedarf, wenn ein ungerankter Nullbetrag in einem von drei Status liegen kann", () => {
+    expect(pruefe([umsatz("vorher", 5_499_999, "2026-01-01"), umsatz("B", 550_000, undefined, 2), umsatz("A", 2, undefined, 1), umsatz("C", 0)])).toEqual({
+      status: "klaerungsbedarf",
+      grund: "reihenfolge",
+    });
+  });
+
+  it("wertet beide Grenzüberschreitungen bei vollständig bekannter Reihenfolge aus", () => {
+    expect(
+      pruefe([umsatz("C", 0, undefined, 3), umsatz("vorher", 5_499_999, "2026-01-01"), umsatz("B", 550_000, undefined, 2), umsatz("A", 2, undefined, 1)]),
+    ).toMatchObject({
+      umsaetze: [
+        { id: "vorher", status: befreit },
+        { id: "A", status: toleranz },
+        { id: "B", status: keineBefreiung },
+        { id: "C", status: keineBefreiung },
+      ],
+    });
+  });
+});
+
+describe("F03: Laufzeitvalidierung des Eingabevertrags", () => {
+  it("weist eine unbekannte Umsatzart mit 61.000 € zurück", () => {
+    const unbekannt = { ...umsatz("u", 6_100_000), art: "unbekannt" };
+    expect(pruefe([unbekannt as unknown as KleinunternehmerUmsatzAT])).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "umsatzart",
+      umsatzId: "u",
+    });
+  });
+
+  it.each([
+    [{ vorjahr: undefined }, "vorjahr"],
+    [{ vorjahr: null }, "vorjahr"],
+    [{ vorjahr: { art: "unbekannte-art" } }, "vorjahr.art"],
+    [{ vorjahr: { art: "bestaetigt" } }, "vorjahresumsatz"],
+    [{ vorjahr: { art: "klaerungsbedarf", grund: "unbekannt" } }, "vorjahr.grund"],
+    [{ voraussetzungen: undefined }, "voraussetzungen"],
+    [{ voraussetzungen: "unbekannte-art" }, "voraussetzungen"],
+    [{ umsaetzeVollstaendig: undefined }, "umsaetzeVollstaendig"],
+    [{ umsaetzeVollstaendig: "false" }, "umsaetzeVollstaendig"],
+    [{ umsaetze: null }, "umsaetze"],
+    [{ umsaetze: [null] }, "umsaetze"],
+    [{ umsaetze: Array(1) }, "umsaetze"],
+  ] as const)("weist %j als ungültig zurück", (eingabe, feld) => {
+    expect(pruefe([], eingabe as unknown as Partial<KleinunternehmerEingabeAT>)).toEqual({ status: "ungueltige-eingabe", feld });
+  });
+
+  it("weist eine fehlende Jahreseingabe zurück", () => {
+    expect(pruefeKleinunternehmerAT(undefined as unknown as KleinunternehmerEingabeAT)).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "eingabe",
+    });
+  });
+
+  it("weist einen unbekannten Klärungsgrund eines Umsatzes zurück", () => {
+    const unbekannt = { id: "u", art: "klaerungsbedarf", grund: "unbekannt", leistungsdatum: null };
+    expect(pruefe([unbekannt as unknown as KleinunternehmerUmsatzAT])).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "klaerungsgrund",
+      umsatzId: "u",
+    });
+  });
+});
+
+describe.each([2025, 2026])("F04: Centgrenzen im Rechtsstand %i", (jahr) => {
+  // § 6 Abs. 1 Z 27 UStG, RIS NOR40265466, NOR40269912, NOR40273856.
+  it.each([
+    [5_499_999, befreit],
+    [5_500_000, befreit],
+    [5_500_001, toleranz],
+    [6_049_999, toleranz],
+    [6_050_000, toleranz],
+    [6_050_001, keineBefreiung],
+  ])("ordnet einen laufenden Umsatz von %i Cent ein", (betrag, status) => {
+    expect(pruefe([umsatz("u", betrag, `${jahr}-07-01`)], { jahr })).toMatchObject({
+      status: "ausgewertet",
+      rechtsstand: jahr,
+      jahresumsatz: betrag,
+      umsaetze: [{ id: "u", status }],
+    });
+  });
+
+  it.each([
+    [5_499_999, false, befreit],
+    [5_500_000, false, befreit],
+    [5_500_001, true, keineBefreiung],
+  ])("ordnet einen Vorjahresumsatz von %i Cent ein", (betrag, ueberschritten, status) => {
+    expect(pruefe([umsatz("u", 1, `${jahr}-01-01`)], { jahr, vorjahr: { art: "bestaetigt", umsatz: betrag } })).toMatchObject({
+      status: "ausgewertet",
+      rechtsstand: jahr,
+      vorjahresgrenzeUeberschritten: ueberschritten,
+      umsaetze: [{ id: "u", status }],
     });
   });
 });
