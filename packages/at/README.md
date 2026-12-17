@@ -6,6 +6,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 
 | Thema | Datei | Issue |
 | --- | --- | --- |
+| Inland, PLZ der Firmenanschriften und eigene UID | `src/laendervorgaben.ts` | [haben-at#21](https://github.com/Speicherstadt/haben-at/issues/21) |
 | Amtliches Kilometergeld nach Fahrtdatum und Fahrzeugart (Pkw, Motorrad, Fahrrad) ab 2025; Strecke in Tausendsteln Kilometer | `src/kilometergeld.ts`, Sätze in `src/kilometergeld-saetze.ts` | [haben-at#14](https://github.com/Speicherstadt/haben-at/issues/14) |
 | Anbieter für die Nahtstelle Kilometergeld in Haben (`KilometergeldAnbieter`, [Speicherstadt/haben#2359](https://github.com/Speicherstadt/haben/issues/2359)), noch nicht in `land.ts` eingebunden | `src/kilometergeld-anbieter.ts` | [haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46) |
 | Reguläre Steuersätze inländischer Eingangsbelege nach Leistungsdatum: 20, 10 und 13 % ab 2025, 4,9 % ab 1.7.2026, 0 % für Belege ohne Umsatzsteuer | `src/steuersaetze.ts` | [haben-at#36](https://github.com/Speicherstadt/haben-at/issues/36) |
@@ -23,6 +24,16 @@ Ein neues Jahr beim Tagesgeld: § 26 Z 4 lit. b EStG 1988 in der dann geltenden 
 Ein geänderter oder neuer Steuersatz: § 10 UStG 1994 in der neuen Fassung lesen, beim alten Satz `to` auf den letzten Tag vor dem Stichtag setzen, eine Zeile in `STEUERSAETZE_AT` ergänzen und die Tests um den Stichtag erweitern.
 
 Eine Änderung von § 12 Abs. 1 Z 1 oder § 17 Abs. 1 UStG 1994: die neue Fassung lesen, `QUELLE_12` oder `QUELLE_17` in `src/vorsteuer-zahlung.ts` auf sie setzen und die Tests um den Stichtag erweitern. Eine neue Umsatzgrenze wird wie die Steuersätze eine Tabelle nach Rechtsstand mit `from` und `to`, statt `UMSATZGRENZE_VORSTEUER_AT` zu überschreiben.
+
+## Österreichische Ländervorgaben
+
+`LANDESVORGABEN_AT` liefert `inland: "AT"`, `firmenPlz` und `eigeneUstId` gemäß `Land`. Die Aktivierung in der App folgt über die gemeinsame Länderauswahl aus [haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46).
+
+Die Firmenanschrift und die abweichende Postanschrift verwenden dasselbe PLZ-Muster. Es akzeptiert vier Ziffern wie `1010` und `8241` sowie einen leeren Wert. Das Muster prüft nur die Schreibweise. Kontaktanschriften verwenden ihre eigene länderabhängige Validierung. [UPU, Austria, „Postcode type and position“](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/autEn.pdf)
+
+Bei der eigenen UID prüft `muster` das kanonische Format `ATU` gefolgt von acht Ziffern. `formatieren` und `fehler(eingabe)` verwenden die Normalisierung aus Haben. Sie schreibt Großbuchstaben und entfernt Leerraum, Punkte, Binde- und Schrägstriche. Aus ` atu 1022 3006 ` wird so `ATU10223006`.
+
+`fehler(eingabe)` liefert `null`, wenn der normalisierte Wert leer ist oder Format und Prüfziffer stimmen. Bei einem Format- oder Prüfzifferfehler liefert die Funktion einen Meldungstext. Die Prüfung gibt keine Auskunft über Vergabe oder aktuelle Gültigkeit. [BMF, UID-Konstruktionsregeln, November 2020, Abschnitt AT](https://www.bmf.gv.at/dam/jcr:d6794f8f-d321-43df-9840-1a841f9bf5dc/BMF_UID_Konstruktionsregeln_Stand_November%202020.pdf#page=1)
 
 ## Lineare Jahres-AfA
 
