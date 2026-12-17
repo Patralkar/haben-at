@@ -26,10 +26,10 @@ export interface KleinunternehmerEingabeAT {
   umsaetze: readonly KleinunternehmerUmsatzAT[];
 }
 
-export type KleinunternehmerUmsatzentscheidungAT = { id: string } & (
-  | { status: "befreit" | "befreit-mit-toleranz" | "keine-ku-befreiung" | "nicht-grenzrelevant" }
-  | { status: "klaerungsbedarf"; grund: "toleranzgrenze-ueberschritten" }
-);
+export interface KleinunternehmerUmsatzentscheidungAT {
+  id: string;
+  status: "befreit" | "befreit-mit-toleranz" | "keine-ku-befreiung" | "nicht-grenzrelevant";
+}
 
 type Eingabefehler =
   | { status: "ungueltige-eingabe"; feld: string; umsatzId?: string }
@@ -56,13 +56,17 @@ export type KleinunternehmerErgebnisAT =
 
 type RelevanterUmsatz = Extract<KleinunternehmerUmsatzAT, { art: "grenzrelevant" }> & { leistungsdatum: string };
 
+const istObjekt = (wert: unknown): boolean => typeof wert === "object" && wert !== null && !Array.isArray(wert);
 const istBetrag = (betrag: Cents): boolean => Number.isSafeInteger(betrag) && betrag >= 0;
 const istRelevanterUmsatz = (umsatz: KleinunternehmerUmsatzAT): umsatz is RelevanterUmsatz => umsatz.art === "grenzrelevant" && umsatz.leistungsdatum !== null;
 
 function pruefeUmsaetze(umsaetze: readonly KleinunternehmerUmsatzAT[], jahr: number): Eingabefehler | null {
   const ids = new Set<string>();
-  for (const { id, leistungsdatum, reihenfolgeAmTag, ...einordnung } of umsaetze) {
-    if (typeof id !== "string" || !id.trim() || ids.has(id)) return { status: "ungueltige-eingabe", feld: "id", umsatzId: id };
+  for (const umsatz of umsaetze) {
+    if (!istObjekt(umsatz)) return { status: "ungueltige-eingabe", feld: "umsaetze" };
+    const { id, leistungsdatum, reihenfolgeAmTag } = umsatz;
+    if (typeof id !== "string") return { status: "ungueltige-eingabe", feld: "id" };
+    if (!id.trim() || ids.has(id)) return { status: "ungueltige-eingabe", feld: "id", umsatzId: id };
     ids.add(id);
     if (leistungsdatum !== null && (typeof leistungsdatum !== "string" || !istKalenderdatum(leistungsdatum) || kalenderjahr(leistungsdatum) !== jahr)) {
       return { status: "ungueltige-eingabe", feld: "leistungsdatum", umsatzId: id };
@@ -70,30 +74,35 @@ function pruefeUmsaetze(umsaetze: readonly KleinunternehmerUmsatzAT[], jahr: num
     if (reihenfolgeAmTag !== undefined && (!Number.isSafeInteger(reihenfolgeAmTag) || reihenfolgeAmTag < 1)) {
       return { status: "ungueltige-eingabe", feld: "reihenfolgeAmTag", umsatzId: id };
     }
-    if (einordnung.art === "klaerungsbedarf") return { status: "klaerungsbedarf", grund: einordnung.grund, umsatzId: id };
-    if (einordnung.art === "grenzrelevant") {
-      if (!istBetrag(einordnung.grenzbetrag)) return { status: "ungueltige-eingabe", feld: "grenzbetrag", umsatzId: id };
-      if (leistungsdatum === null) return { status: "klaerungsbedarf", grund: "leistungsdatum", umsatzId: id };
+    switch (umsatz.art) {
+      case "grenzrelevant":
+        if (!istBetrag(umsatz.grenzbetrag)) return { status: "ungueltige-eingabe", feld: "grenzbetrag", umsatzId: id };
+        if (leistungsdatum === null) return { status: "klaerungsbedarf", grund: "leistungsdatum", umsatzId: id };
+        break;
+      case "nicht-grenzrelevant":
+        break;
+      case "klaerungsbedarf":
+        if (umsatz.grund === "einordnung" || umsatz.grund === "fixpreis" || umsatz.grund === "korrektur") {
+          return { status: "klaerungsbedarf", grund: umsatz.grund, umsatzId: id };
+        }
+        return { status: "ungueltige-eingabe", feld: "klaerungsgrund", umsatzId: id };
+      default:
+        return { status: "ungueltige-eingabe", feld: "umsatzart", umsatzId: id };
     }
   }
   return null;
 }
 
 function umsatzstatus(
-  vorUmsatz: Cents,
-  betrag: Cents,
+  nachUmsatz: Cents,
   stand: KleinunternehmerRechtsstandAT,
   vorjahresgrenzeUeberschritten: boolean,
 ): KleinunternehmerUmsatzentscheidungAT["status"] {
-  if (vorjahresgrenzeUeberschritten || vorUmsatz > stand.toleranzgrenze) return "keine-ku-befreiung";
-  const nachUmsatz = vorUmsatz + betrag;
-  if (nachUmsatz <= stand.grenze) return "befreit";
-  if (nachUmsatz <= stand.toleranzgrenze) return "befreit-mit-toleranz";
-
-  // § 6 Abs. 1 Z 27 UStG: Wegfall „ab diesem Zeitpunkt“. USP/UStR Rz 996 beziehen den ganzen auslösenden
-  // Umsatz ein. Die Freigabe dieser Behandlung für #31 steht noch aus.
-  // https://github.com/Speicherstadt/haben-at/issues/31#issuecomment-7748039232
-  return "klaerungsbedarf";
+  // Vorläufig nach § 6 Abs. 1 Z 27 UStG und USP: Die Befreiung entfällt bereits für den ganzen auslösenden Umsatz.
+  // Die fachliche Freigabe des Maintainers steht aus.
+  // https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/weitere-steuertatbestaende-und-befreiungen/kleinunternehmen.html
+  if (vorjahresgrenzeUeberschritten || nachUmsatz > stand.toleranzgrenze) return "keine-ku-befreiung";
+  return nachUmsatz <= stand.grenze ? "befreit" : "befreit-mit-toleranz";
 }
 
 function entscheideAmTag(
@@ -103,27 +112,31 @@ function entscheideAmTag(
   stand: KleinunternehmerRechtsstandAT,
   vorjahresgrenzeUeberschritten: boolean,
 ): KleinunternehmerUmsatzentscheidungAT[] | Eingabefehler {
-  const reihenfolgen = umsaetze.flatMap(({ reihenfolgeAmTag }) => (reihenfolgeAmTag === undefined ? [] : [reihenfolgeAmTag]));
-  if (new Set(reihenfolgen).size !== reihenfolgen.length) return { status: "ungueltige-eingabe", feld: "reihenfolgeAmTag" };
-
-  if (reihenfolgen.length !== umsaetze.length) {
-    // Bei nichtnegativen Beträgen reichen die beiden äußersten Positionen, um stabile Einzelstatus zu erkennen.
-    const reihenfolgeRelevant = umsaetze.some(
-      ({ grenzbetrag }) =>
-        umsatzstatus(vorTag, grenzbetrag, stand, vorjahresgrenzeUeberschritten) !==
-        umsatzstatus(nachTag - grenzbetrag, grenzbetrag, stand, vorjahresgrenzeUeberschritten),
-    );
-    if (reihenfolgeRelevant) return { status: "klaerungsbedarf", grund: "reihenfolge" };
+  const geordnet = umsaetze.filter(({ reihenfolgeAmTag }) => reihenfolgeAmTag !== undefined);
+  const ungeordnet = umsaetze.filter(({ reihenfolgeAmTag }) => reihenfolgeAmTag === undefined);
+  if (new Set(geordnet.map(({ reihenfolgeAmTag }) => reihenfolgeAmTag)).size !== geordnet.length) {
+    return { status: "ungueltige-eingabe", feld: "reihenfolgeAmTag" };
   }
+  geordnet.sort((a, b) => a.reihenfolgeAmTag! - b.reihenfolgeAmTag!);
+  const summeUngeordnet = ungeordnet.reduce((summe, umsatz) => summe + umsatz.grenzbetrag, 0);
+  const ergebnisse: KleinunternehmerUmsatzentscheidungAT[] = [];
 
-  const sortiert = reihenfolgen.length === umsaetze.length ? umsaetze.toSorted((a, b) => a.reihenfolgeAmTag! - b.reihenfolgeAmTag!) : umsaetze;
-  // let: Der Stand vor dem nächsten Umsatz enthält die Beträge der vorherigen Umsätze desselben Tages.
-  let bisher = vorTag;
-  return sortiert.map(({ id, grenzbetrag }) => {
-    const status = umsatzstatus(bisher, grenzbetrag, stand, vorjahresgrenzeUeberschritten);
-    bisher += grenzbetrag;
-    return status === "klaerungsbedarf" ? { id, status, grund: "toleranzgrenze-ueberschritten" } : { id, status };
-  });
+  // let: Bei vorgegebenem Rang zählt die Summe aller Vorgänge mit kleinerem Rang zwingend mit.
+  let standGeordnet = vorTag;
+  for (const { id, grenzbetrag, reihenfolgeAmTag } of [...geordnet, ...ungeordnet]) {
+    const rangBekannt = reihenfolgeAmTag !== undefined;
+    // Bei bekanntem Rang können alle ungerankten Umsätze davor oder danach liegen. Ein Umsatz ohne Rang kann
+    // selbst zuerst oder zuletzt liegen. Bei nichtnegativen Beträgen genügen diese beiden erreichbaren Grenzen.
+    const minimal = (rangBekannt ? standGeordnet : vorTag) + grenzbetrag;
+    const maximal = rangBekannt ? minimal + summeUngeordnet : nachTag;
+    const status = umsatzstatus(minimal, stand, vorjahresgrenzeUeberschritten);
+    if (status !== umsatzstatus(maximal, stand, vorjahresgrenzeUeberschritten)) {
+      return { status: "klaerungsbedarf", grund: "reihenfolge" };
+    }
+    ergebnisse.push({ id, status });
+    if (rangBekannt) standGeordnet = minimal;
+  }
+  return ergebnisse;
 }
 
 function entscheideUmsaetze(
@@ -152,6 +165,24 @@ function entscheideUmsaetze(
   return ergebnisse;
 }
 
+function pruefeVorjahr(vorjahr: KleinunternehmerVorjahrAT): Eingabefehler | null {
+  if (!istObjekt(vorjahr)) return { status: "ungueltige-eingabe", feld: "vorjahr" };
+  switch (vorjahr.art) {
+    case "neugruendung":
+      return null;
+    case "bestaetigt":
+      return istBetrag(vorjahr.umsatz) ? null : { status: "ungueltige-eingabe", feld: "vorjahresumsatz" };
+    case "unbekannt":
+      return { status: "klaerungsbedarf", grund: "vorjahr" };
+    case "klaerungsbedarf":
+      return vorjahr.grund === "tatsaechliche-umsatzsteuer"
+        ? { status: "klaerungsbedarf", grund: "vorjahres-umsatzsteuer" }
+        : { status: "ungueltige-eingabe", feld: "vorjahr.grund" };
+    default:
+      return { status: "ungueltige-eingabe", feld: "vorjahr.art" };
+  }
+}
+
 /**
  * Nationale KU-Grenzprüfung für fachlich eingeordnete Umsätze eines Unternehmers im Kalenderjahr.
  * Maßgeblich sind ausgeführte Leistungen und die nach § 6 Abs. 1 Z 27 UStG ermittelten Grenzbeträge.
@@ -159,17 +190,27 @@ function entscheideUmsaetze(
  * https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/weitere-steuertatbestaende-und-befreiungen/kleinunternehmen.html
  */
 export function pruefeKleinunternehmerAT(eingabe: KleinunternehmerEingabeAT): KleinunternehmerErgebnisAT {
+  if (!istObjekt(eingabe)) return { status: "ungueltige-eingabe", feld: "eingabe" };
   const { jahr, vorjahr, voraussetzungen, umsaetzeVollstaendig, umsaetze } = eingabe;
   if (!Number.isSafeInteger(jahr) || jahr < 1 || jahr > 9999) return { status: "ungueltige-eingabe", feld: "jahr" };
   const stand = KLEINUNTERNEHMER_RECHTSSTAENDE_AT.find((rechtsstand) => rechtsstand.jahr === jahr);
   if (!stand) return { status: "rechtsstand-nicht-unterstuetzt" };
-  if (voraussetzungen === "unbekannt") return { status: "klaerungsbedarf", grund: "voraussetzungen" };
-  if (voraussetzungen !== "bestaetigt") return { status: "ausserhalb-umfang", grund: voraussetzungen };
+  switch (voraussetzungen) {
+    case "bestaetigt":
+      break;
+    case "unbekannt":
+      return { status: "klaerungsbedarf", grund: "voraussetzungen" };
+    case "regelbesteuerungsoption":
+    case "eu-verfahren":
+    case "abweichender-ust-veranlagungszeitraum":
+      return { status: "ausserhalb-umfang", grund: voraussetzungen };
+    default:
+      return { status: "ungueltige-eingabe", feld: "voraussetzungen" };
+  }
+  if (typeof umsaetzeVollstaendig !== "boolean") return { status: "ungueltige-eingabe", feld: "umsaetzeVollstaendig" };
+  if (!Array.isArray(umsaetze)) return { status: "ungueltige-eingabe", feld: "umsaetze" };
   if (!umsaetzeVollstaendig) return { status: "klaerungsbedarf", grund: "umsatzdaten" };
-  if (vorjahr.art === "unbekannt") return { status: "klaerungsbedarf", grund: "vorjahr" };
-  if (vorjahr.art === "klaerungsbedarf") return { status: "klaerungsbedarf", grund: "vorjahres-umsatzsteuer" };
-  if (vorjahr.art === "bestaetigt" && !istBetrag(vorjahr.umsatz)) return { status: "ungueltige-eingabe", feld: "vorjahresumsatz" };
-  const fehler = pruefeUmsaetze(umsaetze, jahr);
+  const fehler = pruefeVorjahr(vorjahr) ?? pruefeUmsaetze(umsaetze, jahr);
   if (fehler) return fehler;
 
   const relevanteUmsaetze = umsaetze.filter(istRelevanterUmsatz);
