@@ -123,9 +123,24 @@ Der Aufrufer bestätigt den gewöhnlichen Inlandsumsatz (`fall: "inland"`) und d
 
 `pruefeEmpfaengerUidAT` ist eigenständig verwendbar. Die zusätzliche UID-Pflicht greift bei vollständigen Rechnungen über 10.000 € brutto (ab 1.000.001 Cent), wenn der Aussteller im Inland Wohnsitz, Sitz, gewöhnlichen Aufenthalt oder Betriebsstätte hat und der Empfänger die Leistung für sein Unternehmen bezieht. Entscheidend ist der konkrete Leistungsbezug. [§ 11 Abs. 1 Z 3 lit. b und Abs. 6 UStG 1994](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699)
 
-Der Aufrufer gibt diese Voraussetzungen und die bereits als zulässig beurteilte vereinfachte Form explizit an. `null` bedeutet unbekannt. Die zusätzliche UID-Pflicht entfällt bei zulässig vereinfachter Form.
+Die eigenständige Prüfung verwendet den exportierten Typ `EmpfaengerUidAngabenAT` für gewöhnliche Inlandsrechnungen in EUR.
 
-Bei feststehender Pflicht gibt `empfaengerUid.art` an, ob eine vom Aufrufer tatsächlich als UID zugeordnete Nummer (auch eine ausländische) angegeben ist, fehlt, die Situation unbekannt ist oder der Empfänger keine gültige UID besitzt bzw. sie nicht bekanntgegeben hat. Nur bei den beiden zuletzt genannten, bestätigten Sachverhalten ist der Hinweis `EMPFAENGER_UID_HINWEIS_AT` („Keine UID angegeben“) vorgesehen. `hinweisVorhanden` bestätigt dessen tatsächlichen Ausweis.
+- `bruttobetrag` ist der Gesamtbetrag als nichtnegative sichere Ganzzahl in Cent oder `null` für einen unbekannten Betrag.
+- `vereinfacht` ist `true` bei gewählter und bereits als zulässig beurteilter vereinfachter Form, `false` bei vollständiger Form oder `null`, wenn die Voraussetzung unbekannt ist. Bei zulässig vereinfachter Form entfällt die zusätzliche UID-Pflicht.
+- `ausstellerInland` ist `true`, wenn der Aussteller im Inland Wohnsitz, Sitz, gewöhnlichen Aufenthalt oder Betriebsstätte hat, `false`, wenn nichts davon zutrifft, oder `null` bei unbekanntem Inlandsbezug.
+- `unternehmerischerBezug` ist `true` bei tatsächlichem Leistungsbezug für das Unternehmen, `false` bei fehlendem unternehmerischem Bezug oder `null` bei unbekanntem Bezug.
+
+Der exportierte Typ `EmpfaengerUidAT` bestimmt die Varianten von `empfaengerUid.art` und ihre Zusatzfelder.
+
+| `empfaengerUid.art` | Bedeutung und Zusatzfeld |
+| --- | --- |
+| `angegeben` | `uid` ist die vom Aufrufer zugeordnete UID als Zeichenkette, auch eine ausländische UID. |
+| `keine-gueltige-uid` | Der Empfänger besitzt bestätigt keine gültige UID. `hinweisVorhanden` ist `true`, wenn der Ersatzhinweis tatsächlich ausgewiesen ist, sonst `false`. |
+| `nicht-bekanntgegeben` | Der Empfänger hat die UID bestätigt nicht bekanntgegeben. `hinweisVorhanden` gibt wie oben an, ob der Ersatzhinweis tatsächlich ausgewiesen ist. |
+| `fehlt` | Die Angabe fehlt. Kein Zusatzfeld. |
+| `unbekannt` | Der Sachverhalt ist unbekannt. Kein Zusatzfeld. |
+
+Bei feststehender Pflicht ist der Ersatzhinweis `EMPFAENGER_UID_HINWEIS_AT` („Keine UID angegeben“) für `keine-gueltige-uid` und `nicht-bekanntgegeben` vorgesehen.
 
 Die Prüfung dieses Hinweises ist **keine Feststellung der Vorsteuerabzugsberechtigung** des Kunden. Eine behördliche UID-Bestätigung oder Empfänger-UID-Formatprüfung ist nicht Gegenstand der Funktion; eine leere Zeichenkette oder der Ersatzhinweis selbst ist keine UID. [BMF – UStR 2000 Rz 1554](https://findok.bmf.gv.at/findok/?segmentId=7cb11139-3a22-4581-aafe-3e3c42c75f01) · [#18](https://github.com/Speicherstadt/haben-at/issues/18)
 
@@ -145,7 +160,7 @@ Nicht enthalten sind Reverse Charge, Auslandsgeschäfte, weitere Steuerbefreiung
 
 Bei bestätigten historischen Umsätzen mit gesetzlichem Photovoltaik-Nullsteuersatz übergibt der Aufrufer `fall: "sonderfall"`. Die Prüfung für gewöhnliche steuerpflichtige Inlandsumsätze setzt einen positiven Steuersatz voraus. Die zeitliche und steuerliche Einordnung liegt beim Aufrufer. Die Steuersatzregeln für Eingangsbelege sind unter [#36](https://github.com/Speicherstadt/haben-at/issues/36) beschrieben.
 
-§ 11 Abs. 5 UStG erlaubt einen maschinell ermittelten Sammelsteuerbetrag, wenn die einzelnen Rechnungsposten ihren Steuersatz ausweisen. Die derzeitige API prüft diese Darstellungsform nicht automatisch. Bestätigte Fälle sind mit `fall: "sonderfall"` zur manuellen Prüfung zu übergeben. Ob die automatische Prüfung später aufgenommen wird, ist eine offene Umfangsentscheidung für den Maintainer. [§ 11 Abs. 5 UStG 1994](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699)
+§ 11 Abs. 5 UStG erlaubt einen Sammelsteuerbetrag, wenn die Maschine die Steuer ermittelt und den Betrag in der Rechnung angibt. Zusätzlich muss der Steuersatz für jeden Rechnungsposten ausgewiesen sein. Die derzeitige API prüft diese Darstellungsform nicht automatisch. Bestätigte Fälle sind mit `fall: "sonderfall"` zur manuellen Prüfung zu übergeben. Ob die automatische Prüfung später aufgenommen wird, ist eine offene Umfangsentscheidung für den Maintainer. [§ 11 Abs. 5 UStG 1994](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699)
 
 Die Nummerneindeutigkeit, Kundenzuordnung, festgeschriebene Rechnung und Prüfung richtiger Steuerberechnung bleiben bei den bestehenden Systemen. Es erfolgt kein Eingriff in das deutsche Verhalten, kein neuer Editor und keine Datenbankänderung; die Einbindung in Haben erfolgt später über [haben#2811](https://github.com/Speicherstadt/haben/issues/2811).
 
