@@ -24,6 +24,8 @@ describe("Firmenbuch-Client (haben-at#78)", () => {
     );
     // Der Token steht nur im Header, nie in der Nachricht
     expect(body).not.toContain(APIKEY);
+    // Einer Weiterleitung folgt fetch sonst mit X-API-KEY, auch zu einem anderen Host
+    expect(aufruf?.init.redirect).toBe("error");
   });
 
   it("sucht auf Wunsch phonetisch und maskiert Sonderzeichen im Firmenwortlaut", async () => {
@@ -168,6 +170,14 @@ describe("Firmenbuch-Client (haben-at#78)", () => {
       art: "fehler",
       grund: "Das Firmenbuch nimmt gerade keine weiteren Anfragen an (Lastbegrenzung). Bitte später erneut versuchen.",
       roh: "Too Many Requests",
+    });
+
+    // Ohne Token antwortet der Endpunkt mit 401 (Probe am 18.12.2026: {"message":"Unauthorized","http_status_code":401})
+    const token = fakeFetch({ status: 401, body: '{"message":"Unauthorized","http_status_code":401}' });
+    expect(await firmenbuchClient({ apikey: APIKEY, fetch: token.fetch }).sucheFirma({ name: "Beispiel" })).toEqual({
+      art: "fehler",
+      grund: "Das Firmenbuch lehnt den Token ab (HTTP 401): Er fehlt oder ist ungültig.",
+      roh: '{"message":"Unauthorized","http_status_code":401}',
     });
 
     const http = fakeFetch({ status: 503, body: "Service Unavailable" });

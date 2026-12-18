@@ -43,6 +43,8 @@ export function heuteInWien(jetzt = new Date()): string {
 const SUCHBEREICH_FIRMEN = 1;
 
 const LASTBEGRENZUNG = 429;
+// Ohne gültigen Token antwortet der Endpunkt mit 401 (Probe ohne Token, 18.12.2026); die Beschreibung nennt keinen Code
+const TOKEN_ABGELEHNT = 401;
 
 export function firmenbuchClient({ apikey, fetch = globalThis.fetch, timeoutMs = 10_000, heute = heuteInWien }: FirmenbuchClientOptionen): FirmenbuchClient {
   async function sende(anfrage: FirmenbuchAnfrage, felder: [string, string | boolean | number][]): Promise<{ antwort: Response; roh: string } | null> {
@@ -52,6 +54,8 @@ export function firmenbuchClient({ apikey, fetch = globalThis.fetch, timeoutMs =
         headers: { "Content-Type": CONTENT_TYPE, "X-API-KEY": apikey },
         body: soapAnfrage(anfrage, felder),
         signal: AbortSignal.timeout(timeoutMs),
+        // fetch nähme X-API-KEY bei einer Weiterleitung mit, auch zu einem anderen Host
+        redirect: "error",
       });
       // Auch das Lesen der Antwort kann an der Zeitgrenze oder einem Abbruch der Verbindung scheitern
       return { antwort, roh: await antwort.text() };
@@ -71,6 +75,9 @@ export function firmenbuchClient({ apikey, fetch = globalThis.fetch, timeoutMs =
     const { antwort, roh } = empfangen;
     if (antwort.status === LASTBEGRENZUNG) {
       return { art: "fehler", grund: "Das Firmenbuch nimmt gerade keine weiteren Anfragen an (Lastbegrenzung). Bitte später erneut versuchen.", roh };
+    }
+    if (antwort.status === TOKEN_ABGELEHNT) {
+      return { art: "fehler", grund: "Das Firmenbuch lehnt den Token ab (HTTP 401): Er fehlt oder ist ungültig.", roh };
     }
     // Einen SOAP-Fault schickt der Server je nach Fehler auch mit HTTP 500
     const gelesen = leseAntwort(roh);

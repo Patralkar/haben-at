@@ -104,7 +104,10 @@ function treffer(k: Knoten): Treffer {
   };
 }
 
-/** XSD: AUFRECHT ist optional und xs:boolean; ohne Angabe gilt die Datengruppe als aufrecht */
+/**
+ * XSD: AUFRECHT ist optional und xs:boolean. Einen Standardwert nennt sie nicht; angenommen ist, dass eine Datengruppe
+ * ohne Angabe aufrecht ist (die Beispiele der Beschreibung tragen das Attribut immer).
+ */
 const istAufrecht = (gruppe: Knoten): boolean => !["false", "0"].includes(text(gruppe["@_AUFRECHT"]));
 
 /** Die aktuelle Datengruppe; überschriebene Fassungen zählen nicht */
