@@ -57,6 +57,10 @@
             <ns6:VOLLZUGSDATUM>2024-05-02</ns6:VOLLZUGSDATUM>
          </ns6:VOLLZ>
          <ns6:EUID>
+            <ns6:ZNR>001</ns6:ZNR>
+            <ns6:EUID>ATBRA.123456a-001</ns6:EUID>
+         </ns6:EUID>
+         <ns6:EUID>
             <ns6:ZNR>000</ns6:ZNR>
             <ns6:EUID>ATBRA.123456a</ns6:EUID>
          </ns6:EUID>

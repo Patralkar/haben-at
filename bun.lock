@@ -98,7 +98,7 @@
       "name": "@haben/at-firmenbuch",
       "version": "0.1.0",
       "dependencies": {
-        "fast-xml-parser": "^5.11.2",
+        "fast-xml-parser": "^5.12.1",
       },
       "devDependencies": {
         "@types/node": "^26.0.0",

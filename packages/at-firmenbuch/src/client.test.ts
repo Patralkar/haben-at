@@ -105,6 +105,43 @@ describe("Firmenbuch-Client (haben-at#78)", () => {
     });
   });
 
+  it("ohne AUFRECHT gilt eine Datengruppe als aufrecht, mit „0“ nicht; eine EUID ohne ZNR gehört zur Hauptniederlassung", async () => {
+    // XSD: AUFRECHT ist optional und xs:boolean, ZNR der EUID optional (ATTRIBUT_Group, EUID_Typ)
+    const { fetch } = fakeFetch({ body: fixture("kurzinformation-ohne-aufrecht.xml") });
+    const antwort = await firmenbuchClient({ apikey: APIKEY, fetch, heute }).kurzinformation("4711k");
+    expect(antwort.art === "ok" && antwort.daten).toEqual({
+      fnr: "4711k",
+      name: "Beispiel Holding KG",
+      rechtsform: { code: "KG", text: "Kommanditgesellschaft" },
+      sitz: "politische Gemeinde Innsbruck",
+      anschrift: { strasse: "Beispielweg", hausnummer: "4", stiege: "", tuer: "", plz: "6020", ort: "Innsbruck", staat: "AUT" },
+      // die Löschung steht nur an einer überschriebenen Datengruppe
+      geloescht: false,
+      euid: "ATBRA.4711k",
+      stichtag: "2026-12-18",
+      abfragezeitpunkt: null,
+    });
+  });
+
+  it("sendet den Firmenwortlaut ohne Leerzeichen am Rand", async () => {
+    const { fetch, aufrufe } = fakeFetch({ body: fixture("treffer-leer.xml") });
+    await firmenbuchClient({ apikey: APIKEY, fetch }).sucheFirma({ name: "  Beispiel*  " });
+    expect(String(aufrufe[0]?.init.body)).toContain("<suc:FIRMENWORTLAUT>Beispiel*</suc:FIRMENWORTLAUT>");
+  });
+
+  it("nimmt bei mehreren Texten im SOAP-Fault den ersten", async () => {
+    // SOAP 1.2 erlaubt je Sprache einen Text unter Reason
+    const zweiTexte = fixture("fault.xml").replace(
+      '<env:Text xml:lang="en">Der Suchbereich ist ungültig!</env:Text>',
+      '<env:Text xml:lang="de">Der Suchbereich ist ungültig!</env:Text><env:Text xml:lang="en">Invalid search area</env:Text>',
+    );
+    const { fetch } = fakeFetch({ status: 500, body: zweiTexte });
+    expect(await firmenbuchClient({ apikey: APIKEY, fetch }).sucheFirma({ name: "Beispiel" })).toMatchObject({
+      art: "meldung",
+      text: "Der Suchbereich ist ungültig!",
+    });
+  });
+
   it("fragt eine ungültige Firmenbuchnummer oder einen leeren Firmenwortlaut gar nicht erst an", async () => {
     const { fetch, aufrufe } = fakeFetch({ body: fixture("kurzinformation.xml") });
     const client = firmenbuchClient({ apikey: APIKEY, fetch, heute });

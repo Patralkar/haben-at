@@ -7,7 +7,7 @@ import { CONTENT_TYPE, FIRMENBUCH_URL, type FirmenbuchAnfrage, soapAnfrage } fro
  * Geschäftspartner: Firmensuche und Kurzinformation. Urkunden und Veränderungsabfragen gehören nicht dazu.
  *
  * Laut Nutzungsbedingungen (JustizOnline, IWG) ist das Recht zur Nutzung nicht übertragbar: Jede Instanz beantragt ihren
- * eigenen Token. Wird die Lastbegrenzung überschritten, antwortet der Server mit HTTP 429 (Schnittstellenbeschreibung 1.5).
+ * eigenen Token. Wird die Lastbegrenzung überschritten, antwortet der Server mit HTTP 429 (Schnittstellenbeschreibung, Kapitel 1.5).
  */
 
 export type FirmenbuchAntwort<T> =
@@ -32,10 +32,11 @@ export interface FirmenbuchClientOptionen {
   heute?: () => string;
 }
 
-/** Der Tag in Wien: Ein Stichtag in der Zukunft lehnt das Firmenbuch ab (Schnittstellenbeschreibung 2.1.3) */
+/** Der Tag in Wien: Ein Stichtag in der Zukunft lehnt das Firmenbuch ab (Schnittstellenbeschreibung, Kapitel 2.1.3) */
 export function heuteInWien(jetzt = new Date()): string {
-  // sv-SE schreibt das Datum als JJJJ-MM-TT
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vienna" }).format(jetzt);
+  const teile = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Vienna", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(jetzt);
+  const teil = (art: Intl.DateTimeFormatPartTypes) => teile.find((t) => t.type === art)?.value ?? "";
+  return `${teil("year")}-${teil("month")}-${teil("day")}`;
 }
 
 // Suchbereich 1: eingetragene und gelöschte Firmen, ohne Zweigniederlassungen (sucheFirmaRequest.xsd)

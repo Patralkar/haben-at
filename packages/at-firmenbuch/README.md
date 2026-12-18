@@ -3,9 +3,9 @@
 Suche im österreichischen Firmenbuch über die Schnittstelle des BMJ für die High Value Datasets (HVD), ohne Datenbank und ohne Bezug auf die App ([haben-at#78](https://github.com/Speicherstadt/haben-at/issues/78)). Gedacht für Partner, die nicht in GISA stehen, etwa Ziviltechniker-GmbHs oder Holdings (`packages/at-gisa`).
 
 - `firmenbuchClient({ apikey })`: Anfragen per SOAP 1.2 an `FIRMENBUCH_URL`, der Token im Header `X-API-KEY`.
-  - `sucheFirma({ name, exakt })`: Treffer mit Firmenbuchnummer, Status (leer, „gelöscht“ oder „historisch“), Name, Sitz, Rechtsform und Gericht. Ein Stern am Anfang oder Ende des Namens sucht nach einem Teil; ohne `exakt: false` sucht das Firmenbuch nicht phonetisch.
-  - `kurzinformation(firmenbuchnummer)`: Name, Rechtsform, Sitz, Geschäftsanschrift, gelöscht oder nicht und EUID zum heutigen Tag in Wien. Nur die aufrechten Angaben; Organe und Personen liest das Paket nicht aus. Die Rohantwort kommt als Nachweis mit.
-  - Ergebnis ist `ok`, `meldung` (Ablehnung durch das Firmenbuch, etwa eine unbekannte Nummer) oder `fehler` (nicht erreichbar, HTTP-Fehler, Lastbegrenzung mit HTTP 429, unlesbare Antwort).
+  - `sucheFirma({ name, exakt })`: Treffer mit Firmenbuchnummer, Status (etwa leer, „gelöscht“ oder „historisch“), Name, Sitz, Rechtsform und Gericht. Ein Stern am Anfang oder Ende des Namens sucht nach einem Teil. Standard ist die exakte Suche, `exakt: false` sucht phonetisch.
+  - `kurzinformation(firmenbuchnummer)`: Name, Rechtsform, Sitz, Geschäftsanschrift, gelöscht oder nicht und EUID zum heutigen Tag in Wien. Nur die aufrechten Angaben; Organe und Personen liest das Paket nicht aus.
+  - Ergebnis ist `ok`, `meldung` (Ablehnung, etwa ein Stichtag in der Zukunft; einen leeren Namen oder eine ungültige Firmenbuchnummer weist schon das Paket ab, ohne Anfrage) oder `fehler` (nicht erreichbar, HTTP-Fehler, Lastbegrenzung mit HTTP 429, unlesbare Antwort). Die Rohantwort kommt jeweils als Nachweis mit.
 - `normalisiereFirmenbuchnummer`: „FN 123456 a“ wird zu „123456a“; höchstens sechs Ziffern und ein Prüfbuchstabe, sonst `null`. Den Prüfbuchstaben prüft das Firmenbuch, nicht das Paket.
 
 ## Zugang und Bedingungen

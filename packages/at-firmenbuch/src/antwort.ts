@@ -15,7 +15,7 @@ export interface CodeText {
 export interface Treffer {
   /** ohne Leerzeichen, etwa „123456a“ */
   fnr: string;
-  /** wie vom Firmenbuch geliefert: leer, „gelöscht“ oder „historisch“ */
+  /** wie vom Firmenbuch geliefert, etwa leer, „gelöscht“ oder „historisch“ */
   status: string;
   /** Firmenwortlaut, mehrzeilige Bezeichnungen mit Leerzeichen verbunden */
   name: string;
@@ -104,8 +104,11 @@ function treffer(k: Knoten): Treffer {
   };
 }
 
-/** Die aktuelle Datengruppe: AUFRECHT „true“ oder ohne Angabe; überschriebene Fassungen zählen nicht */
-const aufrecht = (gruppen: unknown): Knoten | undefined => liste(gruppen).find((g) => text(g["@_AUFRECHT"]) !== "false");
+/** XSD: AUFRECHT ist optional und xs:boolean; ohne Angabe gilt die Datengruppe als aufrecht */
+const istAufrecht = (gruppe: Knoten): boolean => !["false", "0"].includes(text(gruppe["@_AUFRECHT"]));
+
+/** Die aktuelle Datengruppe; überschriebene Fassungen zählen nicht */
+const aufrecht = (gruppen: unknown): Knoten | undefined => liste(gruppen).find(istAufrecht);
 
 function anschrift(k: Knoten | undefined): Anschrift | null {
   if (!k) return null;
@@ -121,10 +124,12 @@ function anschrift(k: Knoten | undefined): Anschrift | null {
   };
 }
 
+/** Gelöscht, wenn eine aufrechte Datengruppe die Vollzugsnummer der Firmenlöschung trägt; überschriebene zählen nicht */
 function geloescht(firma: Knoten): boolean {
   return Object.values(firma)
     .flatMap((gruppen) => (Array.isArray(gruppen) ? gruppen : [gruppen]))
-    .some((gruppe) => text(knoten(gruppe)?.["@_MIT_FIRMA_GELOESCHT_DURCH_VNR"]) !== "");
+    .map(knoten)
+    .some((gruppe) => gruppe !== undefined && istAufrecht(gruppe) && text(gruppe["@_MIT_FIRMA_GELOESCHT_DURCH_VNR"]) !== "");
 }
 
 function kurzinformation(response: Knoten): Kurzinformation | null {
@@ -159,7 +164,11 @@ export function leseAntwort(xml: string): GelesenerInhalt {
   const body = knoten(knoten(parseDokument(xml)?.Envelope)?.Body);
   if (!body) return { art: "unlesbar" };
   const fault = knoten(body.Fault);
-  if (fault) return { art: "fault", text: text(knoten(fault.Reason)?.Text) || "Unbekannter Fehler des Firmenbuchs" };
+  if (fault) {
+    // SOAP 1.2 erlaubt je Sprache einen Text; die Justiz schickt laut Beschreibung einen, sonst zählt der erste
+    const texte = knoten(fault.Reason)?.Text;
+    return { art: "fault", text: text(Array.isArray(texte) ? texte[0] : texte) || "Unbekannter Fehler des Firmenbuchs" };
+  }
 
   // Ohne Treffer kommt die Antwort als leeres Element, nur mit den Attributen der Anfrage
   if ("SUCHEFIRMARESPONSE" in body) {
