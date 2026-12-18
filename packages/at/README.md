@@ -16,6 +16,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
+| Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
 
 Ein neues Jahr beim Kilometergeld: die dann geltende Fassung von § 10 RGV lesen, einen Stand in `KILOMETERGELD_STAENDE` ergänzen oder den letzten verlängern, und die Tests um das Jahr erweitern.
 
@@ -92,3 +93,46 @@ Ein Anlagenobjekt gemäß `GwgAnlage` wird vorausgesetzt. Ungültige Feldwerte e
 Bei `abzug: 0` oder `abzug: null` ist `abzugsjahr: null`.
 
 Nicht enthalten sind gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und Sonderfälle der Kostenbasis. Eine Buchung oder die Wahl des Abschreibungswegs ist nicht Teil dieser Funktion.
+
+## Österreichische Rechnungsmerkmale
+
+`pruefeRechnungsmerkmaleAT(angaben)` prüft die gesetzlichen Pflichtangaben gewöhnlicher österreichischer Ausgangsrechnungen in EUR ([#39](https://github.com/Speicherstadt/haben-at/issues/39)). Der unterstützte Rechtsstand beginnt am 1.1.2025 (Stand der Quellenprüfung: 18.12.2026). Die seit 24.12.2025 geltende Fassung hat kein gesetzliches Außerkrafttretensdatum; bei einer Rechtsänderung sind die Regeln und Stichtagstests anzupassen. [§ 11 UStG 1994, 1.1.–23.12.2025](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40263527) · [§ 11 UStG 1994, ab 24.12.2025](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699) · [§ 6 Abs. 1 Z 27 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=6)
+
+Der Aufrufer bestätigt den gewöhnlichen Inlandsumsatz (`fall: "inland"`) und dessen konkrete umsatzsteuerliche Behandlung (`umsatz: "steuerpflichtig" | "kleinunternehmer"`). Insbesondere ist eine Kleinunternehmerbefreiung für den konkreten Umsatz vorab gemäß [#31](https://github.com/Speicherstadt/haben-at/issues/31) festzustellen, einschließlich der Toleranzregel. Die Funktion berechnet weder Jahresumsatz noch Befreiungsanspruch neu. `umsatz: "unbekannt"`, `fall: "unbekannt" | "sonderfall"` oder ein unbekannter Gesamtbetrag (`null`) führen zu Klärungsbedarf. `bruttobetrag` ist der tatsächliche Gesamtbetrag einschließlich Umsatzsteuer in ganzen, nichtnegativen Cent, auch wenn dieser nicht separat ausgewiesen ist.
+
+| Gewählte Form | Gesetzliche Merkmale in diesem Umfang |
+| --- | --- |
+| Vollständig, steuerpflichtig | Name und Anschrift von Aussteller und Empfänger, Ausstellungsdatum, Leistungszeit, Liefergegenstand bzw. Leistungsart und Menge bzw. Umfang, fortlaufende Rechnungsnummer, Aussteller-UID, Nettoentgelt, Steuersatz und gesonderter Steuerbetrag; gegebenenfalls Empfänger-UID |
+| Vereinfacht, steuerpflichtig (bis einschließlich 400 € brutto) | Name und Anschrift des Ausstellers, Ausstellungsdatum, Liefergegenstand bzw. Leistungsart und Menge bzw. Umfang, Leistungszeit, Bruttobetrag und Steuersatz |
+| Vereinfacht, bestätigt kleinunternehmerbefreit (seit 2025, ohne Betragsgrenze) | Wie vereinfachte steuerpflichtige Rechnung, jedoch mit Befreiungshinweis statt USt-Ausweis |
+| Freiwillig vollständig, kleinunternehmerbefreit | Prüfung der gewählten vollständigen Form mit Befreiungshinweis statt USt-Ausweis; keine Aussteller-UID erforderlich. Die gesetzliche Vereinfachung bleibt möglich. |
+
+[§ 11 Abs. 1 Z 3, Abs. 5 und 6 UStG 1994](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699) · [USP: Kleinbetragsrechnungen](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/kleinbetragsrechnungen.html)
+
+- Die gewählte Form (`form`) bleibt bestehen; auch eine freiwillig vollständig erstellte Rechnung wird nach ihren vollständigen Merkmalen geprüft. `vereinfachung` sagt unabhängig davon, ob die vereinfachte Form zulässig wäre: `kleinbetrag`, `kleinunternehmer` oder `null` (keine Vereinfachung bzw. bei unklarem Sachverhalt nicht beurteilbar).
+- `leistungszeit` ist das angegebene Leistungsdatum, ein gültiger Leistungszeitraum oder der ausdrückliche Verweis auf das Rechnungsdatum. Fehlende Angaben sind `null`; bloßes Vorhandensein des Rechnungsdatums ersetzt die Leistungszeit nicht.
+- `positionen` ermöglicht die Anwesenheitsprüfung von Bezeichnung und Menge bzw. Umfang für alle übergebenen Positionen. Die inhaltliche Richtigkeit muss der Aufrufer bestätigen. Die erforderliche Aussteller-UID wird mit den österreichischen Ländervorgaben geprüft (#21, Aufbau und Prüfziffer).
+- `steuergruppen` enthält pro tatsächlich verwendeten Steuersatz eine Gruppe, bei Kleinunternehmern eine Gruppe ohne Steuerausweis. Die Felder enthalten nur tatsächlich ausgewiesene Beträge bzw. Sätze; `null` bedeutet nicht ausgewiesen. Vollständige steuerpflichtige Rechnungen benötigen Entgelt und Steuerbetrag getrennt je Satz, vereinfachte Bruttobetrag und Steuersatz. Die Steuer berechnet diese Prüfung nicht neu; der Aufrufer bestätigt die für Leistung und Zeitraum geltenden Sätze. Ein ausgewiesener Bruttobetrag muss mindestens so hoch sein wie die bekannten Teilbeträge seiner Gruppe. Die Summe der bekannten Gruppen- und Teilbeträge darf den tatsächlichen Gesamtbetrag auch bei fehlenden Angaben nicht überschreiten. Sind alle Gruppenbeträge bekannt, muss ihre Summe genau dem Gesamtbetrag entsprechen.
+- `kleinunternehmerHinweis: true` bestätigt einen tatsächlich ausgewiesenen zutreffenden Hinweis auf die Kleinunternehmerbefreiung. Der Funktion ist keine freie Textinterpretation übertragen. Der Vorschlag `KLEINUNTERNEHMER_HINWEIS_AT` lautet „Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG 1994.“ Ein Kleinunternehmerhinweis auf einem bestätigt steuerpflichtigen Umsatz wird als widersprüchlich gemeldet. Bei bestätigter Kleinunternehmerbefreiung wird ein ausgewiesener gesonderter Steuerbetrag (auch null Euro als Zahl 0) oder ein positiver Steuersatz als Mangel behandelt; ein nur intern erfasster Nullbetrag ist als nicht ausgewiesen (`null`) zu übergeben.
+
+### Empfänger-UID
+
+`pruefeEmpfaengerUidAT` ist auch unabhängig von der übrigen Rechnungsprüfung verwendbar. Die Grenze beträgt mehr als 10.000 € brutto (ab 1.000.001 Cent), sofern der Aussteller im Inland Wohnsitz, Sitz, gewöhnlichen Aufenthalt oder Betriebsstätte hat und der Empfänger die Leistung für sein Unternehmen bezieht. Entscheidend ist der konkrete Leistungsbezug, nicht die Anschrift. Der Aufrufer gibt diese Voraussetzungen und die bereits als zulässig beurteilte vereinfachte Form explizit an; `null` bedeutet unbekannt. Eine zulässig vereinfachte Rechnung benötigt die zusätzliche UID nicht. Eine freiwillig vollständig geprüfte Kleinunternehmerrechnung oberhalb der Grenze wird nach der gewählten vollständigen Form geprüft, die vereinfachte Form steht ihr weiterhin offen. [§ 11 Abs. 1 Z 3 lit. b und Abs. 6 UStG 1994](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699)
+
+Bei feststehender Pflicht gibt `empfaengerUid.art` an, ob eine vom Aufrufer tatsächlich als UID zugeordnete Nummer (auch eine ausländische) angegeben ist, fehlt, die Situation unbekannt ist oder der Empfänger keine gültige UID besitzt bzw. sie nicht bekanntgegeben hat. Nur bei den beiden zuletzt genannten, bestätigten Sachverhalten ist der Hinweis `EMPFAENGER_UID_HINWEIS_AT` („Keine UID angegeben“) vorgesehen. `hinweisVorhanden` bestätigt dessen tatsächlichen Ausweis. Die Prüfung dieses Hinweises ist **keine Feststellung der Vorsteuerabzugsberechtigung** des Kunden. Eine behördliche UID-Bestätigung oder Empfänger-UID-Formatprüfung ist nicht Gegenstand der Funktion; eine leere Zeichenkette oder der Ersatzhinweis selbst ist keine UID. [BMF – UStR 2000 Rz 1554](https://findok.bmf.gv.at/findok/?segmentId=7cb11139-3a22-4581-aafe-3e3c42c75f01) · [#18](https://github.com/Speicherstadt/haben-at/issues/18)
+
+| Rückgabe `status` der Empfänger-UID-Prüfung | Bedeutung |
+| --- | --- |
+| `nicht-erforderlich` | Gesetzliche zusätzliche Pflicht besteht im beurteilten Fall nicht |
+| `angegeben` | Empfänger-UID als solche übergeben |
+| `fehlt` | Pflichtangabe fehlt |
+| `hinweis` / `hinweis-fehlt` | Bestätigter Ausnahmefall nach Rz 1554 mit / ohne tatsächlich ausgewiesenen Hinweis |
+| `pruefen` | Unbekannte entscheidende Voraussetzung oder ungültiger Gesamtbetrag |
+
+### Ergebnis und Grenzen
+
+Die Gesamtprüfung liefert `status: "ok"` (vorgelegte Merkmale vollständig im unterstützten Fall), `"mangel"` (fehlende oder widersprüchliche Merkmale) oder `"pruefen"` (Sachverhalt nicht sicher beurteilbar, vorrangig vor Mängeln). Die getrennten Listen `fehlend`, `mangel` und `klaerung` enthalten stabile fachliche Kennungen; dazu kommen zulässige Vereinfachung und die gegebenenfalls anzuwendenden Hinweistexte sowie das Ergebnis der Empfänger-UID-Prüfung. Bei nicht unterstütztem Sachverhalt oder Rechtsstand wird keine Merkmalsprüfung vorgetäuscht.
+
+Nicht enthalten sind Reverse Charge, Auslandsgeschäfte, weitere Steuerbefreiungen, Fremdwährungen, Anzahlungen, Berichtigungen, gemischte steuerliche Behandlungen, besondere Abrechnungsformen (etwa maschinelle Summensteuer nach § 11 Abs. 5 oder abschnittsweise Abrechnung), Geschäftsbriefpflichten, automatische Eingangsbelegprüfung und XML-Anforderungen. Solche Fälle sind vom Aufrufer als Sonderfall einzuordnen. Die Nummerneindeutigkeit, Kundenzuordnung, festgeschriebene Rechnung und Prüfung richtiger Steuerberechnung bleiben bei den bestehenden Systemen. Es erfolgt kein Eingriff in das deutsche Verhalten, kein neuer Editor und keine Datenbankänderung; die Einbindung in Haben erfolgt später über [haben#2811](https://github.com/Speicherstadt/haben/issues/2811).
+
+Die Testdateien `src/rechnungsmerkmale.test.ts` und `src/empfaenger-uid.test.ts` sichern insbesondere die Grenzen 399,99/400,00/400,01 € und 9.999,99/10.000,00/10.000,01 €, B2B/B2C, unbekannte Voraussetzungen, den Ersatzhinweis bei 12.000 €, Aussteller-UID, fehlende Leistungszeit und Kleinunternehmerrechnungen unabhängig vom Betrag ab 2025 ab.
