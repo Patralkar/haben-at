@@ -1,11 +1,12 @@
 import { parseDateSearch, parseEuroSearchRange } from "@haben/core";
-import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { amountIn, inEinerVon, likePattern, numberRank, unaccentIlike } from "../../../lib/search.ts";
-import { type Fundstelle, fundstelleText } from "../../../lib/volltext.ts";
+import { type Fundstelle, fundstelleText, istBetragseingabe, suchform } from "../../../lib/volltext.ts";
 import { db, schema } from "../../db/index.ts";
 import { firstHits, partsFor, runSearchParts, searchPart } from "../../db/search-parts.ts";
-import { fundstelleFeld, fundstelleSql, textebeneAnfrage, textebeneFund, textebeneTrifft, volltextMuster } from "../../db/volltext.ts";
+import { fundstelleFeld, fundstelleSql, suchformIlike, textebeneAnfrage, textebeneFund, textebeneTrifft, volltextMuster } from "../../db/volltext.ts";
 import { keinBelegSql } from "./kein-beleg.ts";
+import { inVorlageSql, vorlagegrundlageSql, vorlagegrundlageText } from "./vorlagegrundlage.ts";
 import { recurringDocumentsPart } from "./search-recurring.ts";
 
 export type { RecurringDocumentHit } from "./search-recurring.ts";
@@ -26,6 +27,10 @@ export interface DocumentHit {
   extractionStatus: typeof schema.documents.$inferSelect.extractionStatus;
   /** Laut KI gar kein Beleg, wie in der Liste „Kein Beleg?“ (#2353) */
   keinBeleg?: boolean;
+  /** Vorlagegrundlage (#3298): abgelegt gespeichert, in Vorlage übernommen abgeleitet */
+  abgelegtAm?: Date | null;
+  abgelegtGrund?: string | null;
+  inVorlage?: boolean;
   /** Wo der Treffer passt, wenn nur über Positionsbeschreibung, Notiz oder PDF, etwa „Position: Farbe für Objekt Nord“ */
   fundstelle: string | null;
 }
@@ -38,18 +43,33 @@ const texte = schema.fileTexts;
  * Ids der Belege nach Notiz und Positionsbeschreibung (#2075), jede Abfrage über ihren Trigramm-Index (schema.ts), und
  * nach der Textebene des PDFs über deren `tsvector`-Index (#2160)
  */
-function documentTextIds(query: string, pattern: string) {
+function documentTextIds(query: string, pattern: string, nurOhne?: SQL) {
   const anfrage = textebeneAnfrage(query);
+  const mit = (bedingung: SQL | undefined) => (nurOhne === undefined ? bedingung : and(bedingung, nurOhne));
   return [
-    db.select({ id: d.id }).from(d).where(unaccentIlike(d.note, pattern)),
-    db.select({ id: splits.documentId }).from(splits).where(unaccentIlike(splits.description, pattern)),
+    db
+      .select({ id: d.id })
+      .from(d)
+      .where(mit(unaccentIlike(d.note, pattern))),
+    // Positionen einer Vorlagegrundlage sind ausgeblendet und werden nicht durchsucht (#3298)
+    db
+      .select({ id: splits.documentId })
+      .from(splits)
+      .where(
+        mit(
+          and(
+            unaccentIlike(splits.description, pattern),
+            sql`not exists (select 1 from documents v where v.id = ${splits.documentId} and ${sql.raw(vorlagegrundlageText("v"))})`,
+          ),
+        ),
+      ),
     ...(anfrage === null
       ? []
       : [
           db
             .select({ id: sql<string>`${texte.documentId}` })
             .from(texte)
-            .where(textebeneTrifft(texte.text, anfrage)),
+            .where(mit(textebeneTrifft(texte.text, anfrage))),
         ]),
   ];
 }
@@ -60,7 +80,8 @@ function documentFundstelle(query: string) {
     const position = db
       .select({ fund: sql`json_build_object('art', 'position', 'text', ${splits.description})` })
       .from(splits)
-      .where(and(eq(splits.documentId, d.id), unaccentIlike(splits.description, pattern)))
+      // Der Query-Builder rendert `documents` unbenannt; `vorlagegrundlageSql` setzt den Tabellennamen ein
+      .where(and(eq(splits.documentId, d.id), unaccentIlike(splits.description, pattern), sql`not ${vorlagegrundlageSql(d)}`))
       .orderBy(splits.position)
       .limit(1);
     const fund = fundstelleSql(pattern, position, [["notiz", d.note]]);
@@ -94,12 +115,15 @@ function documentsPart(query: string | { id: string }, limit: number) {
   const queryRange = typeof query === "string" ? parseEuroSearchRange(query) : null;
   const queryDate = typeof query === "string" ? parseDateSearch(query) : null;
   const muster = typeof query === "string" ? volltextMuster(query) : null;
+  // Feldsuche ohne Punkt, Bindestrich und Leerzeichen („EON“ findet „E.ON“, #3360); bei Datum und Betrag bleibt sie wörtlich
+  const suchMuster =
+    typeof query === "string" && queryDate === null && !istBetragseingabe(query) && suchform(query) !== "" ? likePattern(suchform(query)) : null;
   const kurz =
     typeof query === "string"
       ? or(
-          unaccentIlike(d.supplierName, pattern),
-          unaccentIlike(d.invoiceNumber, pattern),
-          unaccentIlike(d.filename, pattern),
+          ...(suchMuster !== null
+            ? [suchformIlike(d.supplierName, suchMuster), suchformIlike(d.invoiceNumber, suchMuster), suchformIlike(d.filename, suchMuster)]
+            : [unaccentIlike(d.supplierName, pattern), unaccentIlike(d.invoiceNumber, pattern), unaccentIlike(d.filename, pattern)]),
           ...(queryRange !== null ? [amountIn(d.gross, queryRange)] : []),
           ...(queryDate !== null ? [eq(d.documentDate, queryDate)] : []),
         )
@@ -118,6 +142,9 @@ function documentsPart(query: string | { id: string }, limit: number) {
       extractionStatus: d.extractionStatus,
       /** Wie in der Liste „Kein Beleg?“ (#2353) */
       keinBeleg: keinBelegSql(d),
+      abgelegtAm: d.abgelegtAm,
+      abgelegtGrund: d.abgelegtGrund,
+      inVorlage: inVorlageSql(d),
       cancelledOn: schema.documentCancellations.date,
       lockedAt: d.lockedAt,
       uploadedAt: d.uploadedAt,
@@ -130,8 +157,12 @@ function documentsPart(query: string | { id: string }, limit: number) {
         .leftJoin(schema.documentCancellations, eq(schema.documentCancellations.documentId, d.id))
         .where(
           typeof query === "string"
-            ? muster !== null
-              ? inEinerVon(d.id, [db.select({ id: d.id }).from(d).where(kurz), ...documentTextIds(query, muster)])
+            ? muster !== null && kurz !== undefined
+              ? // Texttreffer nur, wenn Lieferant, Nummer, Dateiname oder Betrag nichts treffen (#3360)
+                inEinerVon(d.id, [
+                  db.select({ id: d.id }).from(d).where(kurz),
+                  ...documentTextIds(query, muster, sql`not exists (select 1 from ${d} where ${kurz})`),
+                ])
               : kurz
             : eq(d.id, query.id),
         )

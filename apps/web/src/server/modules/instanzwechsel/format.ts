@@ -45,4 +45,7 @@ export const SETTINGS_EXPORT_FORMAT = "haben-einstellungen";
 // 23: Anrede am Ansprechpartner (#3129). Eine ältere Datei hat keine; ihre Ansprechpartner bekommen eine leere
 // (contactPersonInputSchema in stammdaten/contact-persons.ts, im Text des Belegs gilt dann „Guten Tag“).
 // 24: bestätigtes Umsatzsteuer-Sondergebiet am Kontakt (#2392). Eine ältere Datei hat keine manuelle Gebietsangabe.
-export const SETTINGS_EXPORT_VERSION = 24;
+// 25: Herkunft aus dem Umzug aus Papierkram am Kontakt (papierkramId, #416). Eine ältere Datei hat keine; ihre Kontakte bekommen keine.
+// 26: Schalter „Zahlungsverhalten einrechnen“ in der Liquiditätsvorschau (#2759). Eine ältere Datei hat keinen; die Firma
+// bekommt die Vorgabe „an“ (firmaErgaenzen in stammdaten/uebernahme.ts).
+export const SETTINGS_EXPORT_VERSION = 26;
