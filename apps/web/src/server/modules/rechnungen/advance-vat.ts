@@ -8,8 +8,9 @@ import {
 } from "@haben/core";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { schema, type Tx } from "../../db/index.ts";
-import { openBooks, post } from "../buchhaltung/index.ts";
-import { loadAdvanceVatPlan, ausAltprogramm, refundOnly } from "./advance-vat-plan.ts";
+import { datevKostenstellenProblem, openBooks, post } from "../buchhaltung/index.ts";
+import { loadAdvanceVatPlan, ausAltenBuechern, refundOnly } from "./advance-vat-plan.ts";
+import { InvoiceError } from "./invoice-error.ts";
 import { invoiceTaxReader } from "./invoice-tax.ts";
 
 type Invoice = typeof schema.invoices.$inferSelect;
@@ -36,7 +37,7 @@ async function affectedAdvances(tx: Tx, invoiceId: string) {
   const refund =
     original.id &&
     original.status === "final" &&
-    !ausAltprogramm(original as Invoice) &&
+    !ausAltenBuechern(original as Invoice) &&
     refundOnly(original as Invoice) &&
     (invoice.kind !== "rechnung" || (await flaggedChain(tx, original.id)))
       ? [{ id: original.id }]
@@ -114,7 +115,7 @@ export async function withAdvanceVatChange<T>(tx: Tx, invoiceId: string | null, 
     const after = await loadAdvanceVatPlan(original, tx);
     const changes = advanceVatDifference(before[i]!.postingChanges, after.postingChanges);
     const balanceChanges = advanceBalanceDifference(before[i]!.balanceChanges, after.balanceChanges).filter(
-      (change) => !after.transitionYear || change.date >= `${after.transitionYear}-01-01`,
+      (change) => !after.transitionStart || change.date >= after.transitionStart,
     );
     if (!changes.length && !balanceChanges.length) continue;
     const books = await openBooks(tx);
@@ -136,6 +137,8 @@ export async function withAdvanceVatChange<T>(tx: Tx, invoiceId: string | null, 
     const balanceDescription =
       kind === "rechnung" && variant === null && advanceType === null ? `Erlösabgrenzung Rechnung ${number}` : `Bilanzierung Anzahlung ${number}`;
     for (const { date, lines } of balanceChanges) {
+      const problem = datevKostenstellenProblem(books, { date, lines, description: balanceDescription });
+      if (problem) throw new InvoiceError(problem);
       await post(tx, books, {
         date,
         description: balanceDescription,

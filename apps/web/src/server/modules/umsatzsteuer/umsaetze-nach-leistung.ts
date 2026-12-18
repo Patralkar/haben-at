@@ -8,9 +8,10 @@ import {
   type JournalKennzahlen,
   type VatPeriod,
   type Versteuerung,
+  kalenderjahr,
 } from "@haben/core";
 import type { Db, Tx } from "../../db/index.ts";
-import { leistungstag, nachLeistungBisZurRueckzahlung } from "../rechnungen/index.ts";
+import { leistungstagDerKette, nachLeistungBisZurRueckzahlung } from "../rechnungen/index.ts";
 import { kleinunternehmerStand, lastDayOfMonth } from "../stammdaten/index.ts";
 import { ausbuchungenNachLeistung, gehalteneMinderungen, rechnungenNachLeistung, type Rechnung, summe, type Taxes, type Zaehlt } from "./leistung-belege.ts";
 import { steuerfreiNachLeistung } from "./steuerfrei-nach-leistung.ts";
@@ -57,7 +58,7 @@ function kleinunternehmerZaehlt(
 ): { rechnung: Zaehlt; minderung: Zaehlt } {
   const anfangZaehlt = async (r: Rechnung, taxes: Taxes, minderung: boolean) => {
     const anfang = await taxes.original(r);
-    const tag = leistungstag(anfang);
+    const tag = leistungstagDerKette(anfang);
     // Nach dem rückwirkenden Wechsel (#2842) war die Leistung ab dem Wechseltag nie nach § 19 Abs. 1 UStG
     // steuerfrei. Rechnung und Storno bleiben dann auch in verschiedenen Monaten aus Kz 48 (Anleitung oben).
     if (anfang.advanceType === "anzahlung" || tag < STEUERFREI_AB || abWechseltag(tag)) return false;
@@ -83,7 +84,7 @@ async function kleinunternehmerUmsaetze(period: VatPeriod, revenue: readonly Rev
   const { year, month } = lastMonthOfPeriod(period);
   // Der Zeitraum der Leistung in derselben Länge (Monat oder Quartal), mit seinem Stand am Ende
   const ende = (date: string) => {
-    const monat = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
+    const monat = { year: kalenderjahr(date), month: Number(date.slice(5, 7)) };
     const letzter = lastMonthOfPeriod(isQuarter(period) ? { ...monat, month: quarterOfMonth(monat.month) } : monat);
     return lastDayOfMonth(letzter.year, letzter.month);
   };
