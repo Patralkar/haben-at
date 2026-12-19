@@ -138,6 +138,8 @@ describe("Befehlspalette-Ergebnisse (#617)", () => {
     ["handelsregister", "firma"],
     ["privatanteile", "firma"],
     ["basiszinssatz", "firma"],
+    ["betriebe", "konten"],
+    ["betrieb", "konten"],
   ])("findet bei „%s“ den Einstellungsbereich %s", (suche, bereich) => {
     const bereiche = seiten.filter((s) => s.settingsArea);
     expect(buildPageSection(bereiche, suche)?.items.map((item) => item.id) ?? []).toContain(`page-einstellungen-${bereich}`);
@@ -177,6 +179,7 @@ describe("Befehlspalette-Ergebnisse (#617)", () => {
       "waehrung",
       "ki",
       "seiten",
+      "import",
       "export",
       "betrieb",
     ]);

@@ -1,3 +1,4 @@
+import { tabTitel } from "../../../lib/tab-titel.ts";
 import { describeExchangeRate, discountFromColumns, formatExchangeRate, istTabellenkurs, type UnitLabel } from "@haben/core";
 import { createFileRoute } from "@tanstack/react-router";
 import { InvoiceAttachments } from "../../../components/InvoiceAttachments.tsx";
@@ -11,7 +12,7 @@ import { FinalInvoice } from "./-rechnung-festgeschrieben.tsx";
 export const Route = createFileRoute("/_app/rechnungen/$id")({
   loader: ({ params }) => getInvoiceDetail({ data: params.id }),
   head: ({ loaderData }) => ({
-    meta: [{ title: `${loaderData?.invoice.number ? `Rechnung ${loaderData.invoice.number}` : "Rechnungsentwurf"} · Haben` }],
+    meta: [{ title: tabTitel(loaderData?.invoice.number ? `Rechnung ${loaderData.invoice.number}` : "Rechnungsentwurf") }],
   }),
   component: InvoicePage,
 });
@@ -43,8 +44,15 @@ function InvoicePage() {
           rateInfo={
             invoice.exchangeRate ? describeExchangeRate(invoice.currency, invoice.exchangeRate, invoice.exchangeRateSource, invoice.exchangeRateDate) : null
           }
-          attachments={(aufklappen, stand) => (
-            <InvoiceAttachments ownerId={invoice.id} attachments={data.attachments} editable aufklappen={aufklappen} stand={stand} />
+          attachments={(aufklappen, stand, lieferschein) => (
+            <InvoiceAttachments
+              ownerId={invoice.id}
+              attachments={data.attachments}
+              editable
+              aufklappen={aufklappen}
+              stand={stand}
+              lieferschein={lieferschein}
+            />
           )}
           // Bei älteren Korrekturentwürfen bleiben übernommene Abzüge außerhalb der Grundlage des Gesamtrabatts
           keptDeductions={keptDeductions(data, invoice)}
@@ -65,6 +73,8 @@ function InvoicePage() {
 function draftInitial(data: Detail, invoice: Detail["invoice"]): InvoiceEditorProps["initial"] {
   return {
     contactId: invoice.contactId,
+    defaultKost1Id: invoice.defaultKost1Id,
+    defaultKost2Id: invoice.defaultKost2Id,
     contactPersonId: invoice.contactPersonId,
     bankverbindungId: invoice.bankverbindungId,
     issueDate: invoice.issueDate,
@@ -117,6 +127,8 @@ function draftInitial(data: Detail, invoice: Detail["invoice"]): InvoiceEditorPr
         unit: line.unit as UnitLabel,
         unitPrice: line.unitPrice,
         taxRate: line.taxRate as 1900 | 700 | 0,
+        kost1Id: line.kost1Id,
+        kost2Id: line.kost2Id,
         discount: discountFromColumns(line.discountPercent, line.discountAmount),
         arbeitskosten: line.arbeitskosten,
         heading: line.heading,
