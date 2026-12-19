@@ -46,6 +46,8 @@ export type KleinunternehmerErgebnisAT =
       jahresumsatz: Cents;
       restBisGrenze: Cents;
       restBisToleranzgrenze: Cents;
+      vorwarnschwelle: Cents;
+      vorwarnschwelleErreicht: boolean;
       vorjahresgrenzeUeberschritten: boolean;
       folgejahrVorjahresgrenzeUeberschritten: boolean;
       umsaetze: readonly KleinunternehmerUmsatzentscheidungAT[];
@@ -98,8 +100,9 @@ function umsatzstatus(
   stand: KleinunternehmerRechtsstandAT,
   vorjahresgrenzeUeberschritten: boolean,
 ): KleinunternehmerUmsatzentscheidungAT["status"] {
-  // Vorläufig nach § 6 Abs. 1 Z 27 UStG und USP: Die Befreiung entfällt bereits für den ganzen auslösenden Umsatz.
-  // Die fachliche Freigabe des Maintainers steht aus.
+  // § 6 Abs. 1 Z 27 UStG und UStR 2000 Rz 996, Beispiel 2: Die Befreiung entfällt für den ganzen auslösenden Umsatz.
+  // Die Freigabe des Beitrags durch den Maintainer steht aus.
+  // https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=332
   // https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/weitere-steuertatbestaende-und-befreiungen/kleinunternehmen.html
   if (vorjahresgrenzeUeberschritten || nachUmsatz > stand.toleranzgrenze) return "keine-ku-befreiung";
   return nachUmsatz <= stand.grenze ? "befreit" : "befreit-mit-toleranz";
@@ -221,12 +224,15 @@ export function pruefeKleinunternehmerAT(eingabe: KleinunternehmerEingabeAT): Kl
   const ergebnisse = entscheideUmsaetze(relevanteUmsaetze, stand, vorjahresgrenzeUeberschritten);
   if (!Array.isArray(ergebnisse)) return ergebnisse;
 
+  const vorwarnschwelle = Math.ceil((stand.grenze * 4) / 5);
   return {
     status: "ausgewertet",
     rechtsstand: stand.jahr,
     jahresumsatz,
     restBisGrenze: Math.max(0, stand.grenze - jahresumsatz),
     restBisToleranzgrenze: Math.max(0, stand.toleranzgrenze - jahresumsatz),
+    vorwarnschwelle,
+    vorwarnschwelleErreicht: jahresumsatz >= vorwarnschwelle,
     vorjahresgrenzeUeberschritten,
     folgejahrVorjahresgrenzeUeberschritten: jahresumsatz > stand.grenze,
     umsaetze: [...ergebnisse, ...umsaetze.filter(({ art }) => art === "nicht-grenzrelevant").map(({ id }) => ({ id, status: "nicht-grenzrelevant" as const }))],

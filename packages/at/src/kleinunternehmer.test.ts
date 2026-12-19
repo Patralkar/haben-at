@@ -73,6 +73,7 @@ describe("Zeitliche Abfolge (USP zur Kleinunternehmerregelung, UStR Rz 995–996
     });
   });
 
+  // UStR 2000 Rz 996, Beispiel 2: https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=332
   it("B02: 60.000 € plus 2.000 €, die gesamte auslösende Leistung verliert die KU-Befreiung", () => {
     expect(pruefe(zweiUmsaetze(6_000_000, 200_000))).toMatchObject({
       jahresumsatz: 6_200_000,
@@ -128,10 +129,22 @@ describe("Umsatzermittlung (§ 1 Abs. 1 Z 1 und 2, § 6 Abs. 1 Z 27 UStG)", () =
     expect(pruefe([umsatz("u", 5_600_000)])).toMatchObject({ jahresumsatz: 5_600_000, umsaetze: [{ status: toleranz }] });
   });
 
-  it("C02: Vorjahresbasis aus 55.000 € Entgelt und 11.000 € USt bedarf Bestätigung", () => {
+  it("C02: ungeklärte tatsächliche USt im Vorjahr erfordert Klärung", () => {
     expect(pruefe([], { vorjahr: { art: "klaerungsbedarf", grund: "tatsaechliche-umsatzsteuer" } })).toEqual({
       status: "klaerungsbedarf",
       grund: "vorjahres-umsatzsteuer",
+    });
+  });
+
+  // § 4 Abs. 10 UStG, Art. 288 MwStSystRL und UStR Rz 995: Der Aufrufer übergibt den bestätigten Nettobetrag.
+  it.each([
+    [5_500_000, 1_100_000, false, befreit],
+    [5_600_000, 1_120_000, true, keineBefreiung],
+  ])("prüft bestätigte %i Cent Vorjahresentgelt bei %i Cent tatsächlicher USt", (umsatzNetto, _ust, ueberschritten, status) => {
+    expect(pruefe([umsatz("laufend", 1)], { vorjahr: { art: "bestaetigt", umsatz: umsatzNetto } })).toMatchObject({
+      status: "ausgewertet",
+      vorjahresgrenzeUeberschritten: ueberschritten,
+      umsaetze: [{ status }],
     });
   });
 
@@ -202,10 +215,14 @@ describe("Kalenderjahre und Gründung (§ 6 Abs. 1 Z 27, § 28 Abs. 64 und 65 US
     });
   });
 
-  it("D05: 57.000 € in 2025, 40.000 € in 2026, 2027 noch ohne freigegebenen Rechtsstand", () => {
+  it("D05: 57.000 € in 2025, 40.000 € in 2026, 2027 wieder befreit", () => {
     const ergebnis2026 = pruefe([umsatz("u", 4_000_000)], { vorjahr: { art: "bestaetigt", umsatz: 5_700_000 } });
     expect(ergebnis2026).toMatchObject({ jahresumsatz: 4_000_000, folgejahrVorjahresgrenzeUeberschritten: false });
-    expect(pruefe([], { jahr: 2027, vorjahr: { art: "bestaetigt", umsatz: 4_000_000 } })).toEqual({ status: "rechtsstand-nicht-unterstuetzt" });
+    expect(pruefe([umsatz("u", 1, "2027-01-01")], { jahr: 2027, vorjahr: { art: "bestaetigt", umsatz: 4_000_000 } })).toMatchObject({
+      status: "ausgewertet",
+      rechtsstand: 2027,
+      umsaetze: [{ status: befreit }],
+    });
   });
 
   it("D06: Softwarewechsel ohne Vorjahresdaten", () => {
@@ -259,15 +276,18 @@ describe("Validierung und Umfang", () => {
   });
 
   it.each([
-    ["E09", 4_399_999],
-    ["E10", 4_400_000],
-  ])("%s: bei %i Cent ist die Vorwarnung noch keine beschlossene Produktfunktion", (_id, betrag) => {
+    ["E09", 4_399_999, false],
+    ["E10", 4_400_000, true],
+    ["Warnschwelle plus ein Cent", 4_400_001, true],
+  ])("%s: bei %i Cent beträgt der Warnstatus %s", (_id, betrag, erreicht) => {
     expect(pruefe([umsatz("u", betrag)])).toEqual({
       status: "ausgewertet",
       rechtsstand: 2026,
       jahresumsatz: betrag,
       restBisGrenze: 5_500_000 - betrag,
       restBisToleranzgrenze: 6_050_000 - betrag,
+      vorwarnschwelle: 4_400_000,
+      vorwarnschwelleErreicht: erreicht,
       vorjahresgrenzeUeberschritten: false,
       folgejahrVorjahresgrenzeUeberschritten: false,
       umsaetze: [{ id: "u", status: befreit }],
@@ -448,7 +468,7 @@ describe("F03: Laufzeitvalidierung des Eingabevertrags", () => {
   });
 });
 
-describe.each([2025, 2026])("F04: Centgrenzen im Rechtsstand %i", (jahr) => {
+describe.each([2025, 2026, 2027])("F04: Centgrenzen im Rechtsstand %i", (jahr) => {
   // § 6 Abs. 1 Z 27 UStG, RIS NOR40265466, NOR40269912, NOR40273856.
   it.each([
     [5_499_999, befreit],
